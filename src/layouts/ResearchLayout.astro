@@ -1,12 +1,15 @@
 ---
 import "../styles/research.css";
-import type { ImageMetadata } from "astro";
-import { FileText } from "lucide-astro";
+import type { ImageMetadata, MarkdownHeading } from "astro";
+import { ChevronDown, FileText, Globe } from "lucide-astro";
 import ThemeToggle from "../components/ThemeToggle.astro";
 import ThemeInit from "../components/scripts/ThemeInit.astro";
 import ViewCounter from "../components/ViewCounter.astro";
 import FallbackImage from "../assets/placeholder-image.png";
 import { formatDateInJapan } from "../utils/dates";
+import { createMarkdownProcessor } from "@astrojs/markdown-remark";
+import remarkMath from "remark-math";
+import rehypeKatex from "rehype-katex";
 
 interface Author {
 	name: string;
@@ -21,6 +24,7 @@ interface Revision {
 
 interface Props {
 	title: string;
+	subtitle?: string;
 	abstract?: string;
 	date: Date;
 	authors?: Author[] | string;
@@ -35,10 +39,12 @@ interface Props {
 	image?: ImageMetadata;
 	slug?: string;
 	workerUrl?: string;
+	showToc?: boolean;
+	headings?: MarkdownHeading[];
 }
 
 const {
-	title,
+	subtitle,
 	abstract,
 	date,
 	authors,
@@ -53,7 +59,10 @@ const {
 	image = FallbackImage,
 	slug,
 	workerUrl,
+	showToc = true,
+	headings = [],
 } = Astro.props;
+const title = Astro.props.title.trim();
 
 const isProduction = import.meta.env.CF_PAGES_BRANCH === "main";
 const baseUrl = import.meta.env.DEV
@@ -63,22 +72,52 @@ const baseUrl = import.meta.env.DEV
 		: import.meta.env.CF_PAGES_URL || Astro.site;
 const imageURL = new URL(image.src, baseUrl);
 
-// must normalize authors to array (if provided)
 const authorList: Author[] | undefined = authors
 	? typeof authors === "string"
 		? [{ name: authors }]
 		: authors
 	: undefined;
 
+const abstractHtml = abstract
+	? (
+			await (
+				await createMarkdownProcessor({
+					smartypants: false, // keeping --- as written, like the MDX body
+					remarkPlugins: [remarkMath],
+					rehypePlugins: [rehypeKatex],
+				})
+			).render(abstract)
+		).code
+	: "";
+// loading these early, so an abstract with math reflows less when they arrive
+const abstractFonts = abstractHtml?.includes("katex")
+	? [
+			"https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/fonts/KaTeX_Main-Regular.woff2",
+			"https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/fonts/KaTeX_Math-Italic.woff2",
+		]
+	: [];
+const abstractPlain = abstract
+	?.replace(/`([^`]*)`/g, "$1")
+	.replace(/\$([^$]*)\$/g, (_, m: string) =>
+		m
+			.replace(/\\Delta\s*/g, "Δ")
+			.replace(/\\cdot/g, "·")
+			.replace(/\\text\{([^}]*)\}/g, "$1")
+			.replace(/[{}\\]/g, ""),
+	)
+	.replace(/---/g, "—");
+
 const metaDescription =
-	description || (abstract ? abstract.substring(0, 160) + "..." : title);
+	description ||
+	subtitle ||
+	(abstractPlain ? abstractPlain.substring(0, 160) + "..." : title);
 const canonicalURL = new URL(Astro.url.pathname, Astro.site);
 
 const formatDate = (d: Date): string =>
-	formatDateInJapan(d, "en-GB", {
-		day: "numeric",
-		month: "short",
+	formatDateInJapan(d, "en-US", {
 		year: "numeric",
+		month: "short",
+		day: "numeric",
 	});
 
 const sortedRevisions = revisions
@@ -86,6 +125,21 @@ const sortedRevisions = revisions
 	.sort((a, b) => b.date.valueOf() - a.date.valueOf());
 const hasRevisions = sortedRevisions && sortedRevisions.length > 0;
 const lastRevisionDate = hasRevisions ? sortedRevisions[0].date : null;
+
+// shortening titles so most fit on one line of the narrow rail
+const shortLabel = (text: string): string =>
+	text
+		.replace(/^\d+\.\s+/, "")
+		.replace(/\s*\([^()]*\)$/, "")
+		.replace(/^(.+?)(?:(\?)|:)\s.+$/, "$1$2");
+const sections = showToc
+	? headings
+			.filter((h) => h.depth === 2)
+			.map(({ slug: id, text }) => ({
+				id,
+				label: shortLabel(text),
+			}))
+	: [];
 ---
 
 <!doctype html>
@@ -95,6 +149,17 @@ const lastRevisionDate = hasRevisions ? sortedRevisions[0].date : null;
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<link rel="icon" type="image/png" href="/favicon.png" />
 
+		{
+			abstractFonts.map((href) => (
+				<link
+					rel="preload"
+					as="font"
+					type="font/woff2"
+					href={href}
+					crossorigin
+				/>
+			))
+		}
 		<link
 			rel="stylesheet"
 			href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css"
@@ -105,7 +170,7 @@ const lastRevisionDate = hasRevisions ? sortedRevisions[0].date : null;
 		<link rel="preconnect" href="https://fonts.googleapis.com" />
 		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 		<link
-			href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Fira+Code:wght@400;500&display=swap"
+			href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400;1,8..60,600&display=swap"
 			rel="stylesheet"
 		/>
 
@@ -113,6 +178,7 @@ const lastRevisionDate = hasRevisions ? sortedRevisions[0].date : null;
 
 		<title>{title}</title>
 		<meta name="description" content={metaDescription} />
+		{keywords && <meta name="keywords" content={keywords.join(", ")} />}
 
 		<!-- OG -->
 		<meta property="og:type" content="article" />
@@ -122,44 +188,50 @@ const lastRevisionDate = hasRevisions ? sortedRevisions[0].date : null;
 		<meta property="og:image" content={imageURL} />
 
 		<!-- Twitter -->
-		<meta property="twitter:card" content="summary_large_image" />
-		<meta property="twitter:url" content={canonicalURL} />
-		<meta property="twitter:title" content={title} />
-		<meta property="twitter:description" content={metaDescription} />
-		<meta property="twitter:image" content={imageURL} />
+		<meta name="twitter:card" content="summary_large_image" />
+		<meta name="twitter:url" content={canonicalURL} />
+		<meta name="twitter:title" content={title} />
+		<meta name="twitter:description" content={metaDescription} />
+		<meta name="twitter:image" content={imageURL} />
 		<ThemeInit />
 	</head>
 
 	<body>
-		<div class="research-theme-toggle">
+		<header class="research-theme-toggle">
 			<ThemeToggle />
-		</div>
-		<article class="research">
+		</header>
+		<main class="research">
 			<header class="research-header">
-				<h1 class="research-title">{title}</h1>
+				<h1 class="research-title">
+					{
+						title
+							.split(" ")
+							.map((word) =>
+								word.includes("-") ? (
+									<span class="research-title-word">{word} </span>
+								) : (
+									`${word} `
+								),
+							)
+					}
+				</h1>
 
 				{
 					authorList && authorList.length > 0 && (
-						<div class="research-authors">
+						<p class="research-byline">
 							{authorList.map((author, i) => (
 								<>
-									{i > 0 && (
-										<span class="author-and">&nbsp;&nbsp;&nbsp;&nbsp;</span>
+									{i > 0 && ", "}
+									<span class="author-name">{author.name}</span>
+									{author.affiliation && (
+										<span class="author-affiliation">
+											{" · "}
+											{author.affiliation}
+										</span>
 									)}
-									<span class="author">
-										<span class="author-name">{author.name}</span>
-										{author.affiliation && (
-											<span class="author-affiliation">
-												{author.affiliation}
-											</span>
-										)}
-										{author.email && (
-											<span class="author-email">{author.email}</span>
-										)}
-									</span>
 								</>
 							))}
-						</div>
+						</p>
 					)
 				}
 
@@ -261,6 +333,17 @@ const lastRevisionDate = hasRevisions ? sortedRevisions[0].date : null;
 									<span>Training Logs</span>
 								</a>
 							)}
+							{websiteUrl && (
+								<a
+									href={websiteUrl}
+									target="_blank"
+									rel="noopener noreferrer"
+									class="research-link"
+								>
+									<Globe aria-hidden="true" size={16} strokeWidth={1.5} />
+									<span>Website</span>
+								</a>
+							)}
 							{pdfUrl && (
 								<a
 									href={pdfUrl}
@@ -277,34 +360,61 @@ const lastRevisionDate = hasRevisions ? sortedRevisions[0].date : null;
 				}
 			</header>
 
-			{
-				(abstract || (keywords && keywords.length > 0)) && (
-					<section class="abstract">
-						{abstract && (
-							<>
-								<h2>Abstract</h2>
-								<p>{abstract}</p>
-							</>
-						)}
-						{keywords && keywords.length > 0 && (
-							<p class="keywords">
-								<strong>Keywords:</strong> {keywords.join(", ")}
-							</p>
-						)}
-					</section>
-				)
-			}
+			<div class="research-body">
+				{
+					sections.length > 0 && (
+						<>
+							<nav class="research-toc" aria-label="Contents">
+								<ol>
+									{sections.map(({ id, label }) => (
+										<li>
+											<a href={`#${id}`}>{label}</a>
+										</li>
+									))}
+								</ol>
+							</nav>
+							<nav class="research-toc-menu" aria-label="Contents">
+								<details>
+									<summary>
+										Contents
+										<ChevronDown
+											aria-hidden="true"
+											size={16}
+											strokeWidth={1.75}
+										/>
+									</summary>
+									<ol>
+										{sections.map(({ id, label }) => (
+											<li>
+												<a href={`#${id}`}>{label}</a>
+											</li>
+										))}
+									</ol>
+								</details>
+							</nav>
+						</>
+					)
+				}
 
-			<main class="research-content">
-				<slot />
-			</main>
+				{
+					abstract && (
+						<section class="abstract">
+							<h2>Abstract</h2>
+							<Fragment set:html={abstractHtml} />
+						</section>
+					)
+				}
+
+				<div class="research-content">
+					<slot />
+				</div>
+			</div>
 
 			<footer class="research-footer">
-				<a href="/research">Back to Research</a>
-				<span class="separator">|</span>
+				<a href="/research/">Back to Research</a>
 				<a href="/">sumit.ml</a>
 			</footer>
-		</article>
+		</main>
 		<script>
 			const toggle = document.querySelector(".revision-toggle");
 			const history = document.getElementById("revision-history");
@@ -314,6 +424,124 @@ const lastRevisionDate = hasRevisions ? sortedRevisions[0].date : null;
 					toggle.setAttribute("aria-expanded", (!isExpanded).toString());
 					history.hidden = isExpanded;
 				});
+			}
+
+			const menu = document.querySelector<HTMLDetailsElement>(
+				".research-toc-menu details",
+			);
+			if (menu) {
+				const summary = menu.querySelector("summary")!;
+				const root = document.documentElement;
+
+				const closeMenu = () => {
+					// keeping the text still once the row has scrolled off the top,
+					// by hand because not every browser does it
+					const scrolledPast = summary.getBoundingClientRect().top < 0;
+					root.style.overflowAnchor = "none";
+					const before = menu.getBoundingClientRect().bottom;
+					menu.open = false;
+					if (scrolledPast)
+						scrollBy({
+							top: menu.getBoundingClientRect().bottom - before,
+							behavior: "instant",
+						});
+					requestAnimationFrame(() =>
+						root.style.removeProperty("overflow-anchor"),
+					);
+				};
+
+				// closing before the jump, so the heading lands in view
+				menu.addEventListener("click", (e) => {
+					if ((e.target as HTMLElement).closest("a")) menu.open = false;
+				});
+				const onOutsideClick = (e: Event) => {
+					if (menu.open && !menu.contains(e.target as Node)) closeMenu();
+				};
+				document.addEventListener("click", onOutsideClick);
+				// adding it here too, since iOS skips document for taps on plain text
+				document
+					.querySelector(".research")!
+					.addEventListener("click", onOutsideClick);
+				document.addEventListener("keydown", (e) => {
+					if (e.key !== "Escape" || !menu.open) return;
+					if (menu.contains(document.activeElement)) summary.focus();
+					closeMenu();
+				});
+			}
+
+			const rail = document.querySelector<HTMLElement>(".research-toc ol");
+			if (rail) {
+				const links = Array.from(rail.querySelectorAll("a"));
+				const headings = links.map(
+					(a) => document.getElementById(decodeURIComponent(a.hash.slice(1)))!,
+				);
+				const wideEls = Array.from(
+					document.querySelectorAll(".research-figure-wide, .research-table"),
+				);
+				// sticking only with the script on, since nothing else hides the rail
+				// when a wide figure passes under it
+				rail.classList.add("is-sticky");
+				let clicked = -1;
+				let clickedAt = -1;
+				let active = -1;
+
+				const setActive = (index: number) => {
+					if (index === active) return;
+					active = index;
+					links.forEach((a, i) => {
+						if (i === index) a.setAttribute("aria-current", "location");
+						else a.removeAttribute("aria-current");
+					});
+					// scrolling the rail itself, for windows too short to show it all
+					rail.scrollTop = links[index].offsetTop - rail.clientHeight / 2;
+				};
+
+				const update = () => {
+					queued = false;
+					// holding a clicked entry, since a short section may share the screen
+					if (clicked >= 0 && clickedAt < 0) clickedAt = scrollY;
+					if (scrollY !== clickedAt) clicked = clickedAt = -1;
+
+					// picking the last one at the page end, where short sections never rise
+					// to the 30% line
+					const atEnd =
+						innerHeight + scrollY >= document.documentElement.scrollHeight - 2;
+					const passed = headings.filter(
+						(h) => h.getBoundingClientRect().top <= innerHeight * 0.3,
+					).length;
+					if (clicked >= 0) setActive(clicked);
+					else setActive(atEnd ? links.length - 1 : Math.max(0, passed - 1));
+
+					const r = rail.getBoundingClientRect();
+					rail.classList.toggle(
+						"is-hidden",
+						r.width > 0 &&
+							wideEls.some((el) => {
+								const w = el.getBoundingClientRect();
+								return (
+									w.left < r.right + 24 &&
+									w.bottom > r.top - 16 &&
+									w.top < r.bottom + 16
+								);
+							}),
+					);
+				};
+				let queued = false;
+				const queueUpdate = () => {
+					if (queued) return;
+					queued = true;
+					requestAnimationFrame(update);
+				};
+				links.forEach((a, i) =>
+					a.addEventListener("click", () => {
+						clicked = i;
+						clickedAt = -1;
+						queueUpdate();
+					}),
+				);
+				addEventListener("scroll", queueUpdate, { passive: true });
+				addEventListener("resize", queueUpdate);
+				update();
 			}
 		</script>
 		{slug && <ViewCounter slug={slug} workerUrl={workerUrl} trackOnly />}

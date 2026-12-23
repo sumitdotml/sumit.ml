@@ -24,12 +24,11 @@ interface Props {
 const { id, authors, year, narrative = false } = Astro.props;
 ---
 
+{/* Each span stays on one line: a line break inside it renders as a space
+    before whatever punctuation follows the citation. Prettier would split
+    these lines, so this file is listed in .prettierignore. */}
 {narrative ? (
-	<span class="cite cite-narrative">
-		<a href={`#ref-${id}`}>{authors}</a> ({year})
-	</span>
+	<span class="cite cite-narrative"><a href={`#ref-${id}`}>{authors}</a> ({year})</span>
 ) : (
-	<span class="cite">
-		(<a href={`#ref-${id}`}>{authors}, {year}</a>)
-	</span>
+	<span class="cite">(<a href={`#ref-${id}`}>{authors}, {year}</a>)</span>
 )}

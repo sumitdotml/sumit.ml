@@ -14,9 +14,14 @@ export async function getStaticPaths() {
 type Props = CollectionEntry<"research">;
 
 const item = Astro.props;
-const { Content } = await render(item);
+const { Content, headings } = await render(item);
 ---
 
-<ResearchLayout {...item.data} slug={`research/${item.id}`} workerUrl={WORKER_URL}>
+<ResearchLayout
+	{...item.data}
+	headings={headings}
+	slug={`research/${item.id}`}
+	workerUrl={WORKER_URL}
+>
 	<Content />
 </ResearchLayout>
