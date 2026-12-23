@@ -422,6 +422,9 @@ const rehypeResearchTypography: Plugin<[], HastNode> = () => {
 // https://astro.build/config
 export default defineConfig({
 	site: "https://sumit.ml",
+	redirects: {
+		"/research/who-ate-my-kv": "/research/vllm-prefix-cache-eviction/",
+	},
 	integrations: [
 		mdx({
 			remarkPlugins: [remarkMath, remarkPrettyArrows],
