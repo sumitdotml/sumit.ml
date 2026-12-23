@@ -1,5 +1,5 @@
 ---
-// drawing the same figure at 3 widths, so text keeps its size on every screen
+// drawing the same figure at 2 widths, so text keeps its size on every screen
 const PASS_TOKENS = 2048;
 const PASSES = [1, 2, 3, 4, 5, 6];
 
@@ -19,7 +19,6 @@ const tight = {
 };
 
 const layouts = [
-	{ size: "wide", width: 1056, tableGap: 64, stacked: false },
 	{ size: "medium", width: 640, tableGap: 40, stacked: false },
 	{ size: "narrow", width: 326, tableGap: 0, stacked: true },
 ];
@@ -31,7 +30,7 @@ const LABEL_WIDTH = 72;
 
 const drawings = layouts.map(({ size, width, tableGap, stacked }) => {
 	const cellWidth = width / PASSES.length;
-	const legendBottom = stacked ? 72 : 48;
+	const legendBottom = stacked ? 40 : 16;
 	// making room on phones for a wrapped note and a "forward pass" line
 	const extraLines = stacked ? 40 : 0;
 	const rows = [
@@ -69,7 +68,6 @@ const drawings = layouts.map(({ size, width, tableGap, stacked }) => {
 			y: stacked ? tablesTop + TABLE_HEIGHT + 32 : tablesTop,
 		},
 	];
-	const footerTop = tables[1].y + TABLE_HEIGHT + 32;
 	return {
 		size,
 		width,
@@ -80,8 +78,7 @@ const drawings = layouts.map(({ size, width, tableGap, stacked }) => {
 		tables,
 		tableWidth,
 		columnWidth,
-		footerTop,
-		height: footerTop + (stacked ? 60 : 40),
+		height: tables[1].y + TABLE_HEIGHT,
 	};
 });
 ---
@@ -98,32 +95,30 @@ const drawings = layouts.map(({ size, width, tableGap, stacked }) => {
 				Uncached tokens of 4 chats at Turn 6, measured against forward passes
 			</title>
 			<desc id={`forward-passes-${d.size}-desc`}>
-				Schematic for Turn 6, Chats 1 to 4, Run 1. One forward pass holds at
-				most 2,048 tokens. On Roomy ON each chat has 400 uncached tokens, 1,600
-				in total, which fits in 1 forward pass. On Tight ON the chats have
-				2,272, 2,608, 3,024 and 3,440 uncached tokens, 11,344 in total, which
-				needs at least 6 forward passes. Queue wait for Chats 1 to 4 is 0.01,
-				0.01, 0.01 and 0.02 ms on Roomy ON, and 0.02, 0.03, 14.15 and 35.20 ms
-				on Tight ON. Server TTFT is 25.90, 21.61, 21.61 and 21.61 ms on Roomy
-				ON, and 54.33, 58.59, 69.38 and 87.92 ms on Tight ON. Token counts and
-				times are measured. Token placement inside the passes is illustrative.
+				Turn 6, Chats 1 to 4, Run 1. One forward pass holds at most 2,048
+				tokens. On Roomy ON each chat has 400 uncached tokens, 1,600 in total,
+				which fits in 1 forward pass. On Tight ON the chats have 2,272, 2,608,
+				3,024 and 3,440 uncached tokens, 11,344 in total, which needs at least 6
+				forward passes. Queue wait for Chats 1 to 4 is 0.01, 0.01, 0.01 and 0.02
+				ms on Roomy ON, and 0.02, 0.03, 14.15 and 35.20 ms on Tight ON. Server
+				TTFT is 25.90, 21.61, 21.61 and 21.61 ms on Roomy ON, and 54.33, 58.59,
+				69.38 and 87.92 ms on Tight ON. Token counts and times are measured.
+				Where the tokens sit inside the forward passes is drawn for
+				illustration.
 			</desc>
 
-			<text class="heading" y="14">
-				Turn 6, Chats 1 to 4, Run 1
-			</text>
-			<rect class="cell" x="1" y="33" width="24" height="14" />
-			<text class="muted" x="34" y="45">
+			<rect class="cell" x="1" y="1" width="24" height="14" />
+			<text class="muted" x="34" y="13">
 				1 forward pass, at most 2,048 tokens
 			</text>
 			<rect
 				class="block"
 				x={d.stacked ? 1 : 305}
-				y={d.stacked ? 57 : 33}
+				y={d.stacked ? 25 : 1}
 				width="24"
 				height="14"
 			/>
-			<text class="muted" x={d.stacked ? 34 : 338} y={d.stacked ? 69 : 45}>
+			<text class="muted" x={d.stacked ? 34 : 338} y={d.stacked ? 37 : 13}>
 				uncached tokens
 			</text>
 
@@ -229,23 +224,6 @@ const drawings = layouts.map(({ size, width, tableGap, stacked }) => {
 					))}
 				</g>
 			))}
-
-			{(d.stacked
-				? [
-						" Token counts and times",
-						"are measured. Token placement inside",
-						"the passes is illustrative.",
-					]
-				: [
-						" Token counts and times are measured.",
-						"Token placement inside the passes is illustrative.",
-					]
-			).map((line, i) => (
-				<text class="muted" y={d.footerTop + 14 + i * 20}>
-					{i === 0 && <tspan class="strong">Schematic.</tspan>}
-					{line}
-				</text>
-			))}
 		</svg>
 	))
 }
@@ -279,8 +257,9 @@ const drawings = layouts.map(({ size, width, tableGap, stacked }) => {
 		stroke: var(--fig-faint);
 	}
 
+	/* keeping the blocks grey, since orange already means queue wait in Figure 2 */
 	.forward-passes .block {
-		fill: var(--fig-accent-soft);
+		fill: color-mix(in srgb, var(--fig-ink) 22%, var(--fig-node));
 		stroke: var(--fig-ink);
 		stroke-width: 1.5;
 	}
@@ -315,13 +294,7 @@ const drawings = layouts.map(({ size, width, tableGap, stacked }) => {
 		}
 	}
 
-	@media (width < 1040px) {
-		.forward-passes.forward-passes-wide {
-			display: none;
-		}
-	}
-
-	@media (width < 640px) or (width >= 1040px) {
+	@media (width < 640px) {
 		.forward-passes.forward-passes-medium {
 			display: none;
 		}
