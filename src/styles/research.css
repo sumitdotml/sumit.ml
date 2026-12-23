@@ -169,46 +169,13 @@ a:hover {
 	outline-offset: 0;
 }
 
-/* scrolling away with the page, so it never covers a margin note */
-.research-theme-toggle {
-	--text-color: var(--text-muted);
-	position: absolute;
-	top: 0.85rem;
-	right: 0.85rem;
-	z-index: 10;
-	font-size: 1rem;
-}
-
-.research-theme-toggle .theme-toggle {
-	width: 40px;
-	height: 40px;
-}
-
-/* replacing the component's purple hover, which also sticks after a tap */
-.research-theme-toggle .theme-toggle:hover {
-	color: var(--text-color);
-}
-
-@media (hover: hover) {
-	.research-theme-toggle .theme-toggle:hover {
-		color: var(--text);
-	}
-}
-
-@media (scripting: none) {
-	.research-theme-toggle {
-		display: none;
-	}
-}
-
 :is(
-	.research-theme-toggle button,
 	.revision-toggle,
 	.research-link,
 	.research-toc a,
 	.research-toc-menu summary,
 	.research-toc-menu a,
-	.research-footer a
+	.research-footer :is(a, button)
 ) {
 	-webkit-tap-highlight-color: transparent;
 }
@@ -294,7 +261,7 @@ a:hover {
 	.revision-toggle:hover,
 	.research-toc a:hover,
 	.research-toc-menu a:hover,
-	.research-footer a:hover {
+	.research-footer :is(a, button):hover {
 		color: var(--text);
 	}
 
@@ -359,7 +326,7 @@ a:hover {
 
 /* widening the tap area without moving anything */
 .research-link,
-.research-footer a {
+.research-footer :is(a, button) {
 	position: relative;
 
 	&::before {
@@ -1397,11 +1364,6 @@ label.sidenote-number::after {
 	.research-toc-menu {
 		display: block;
 	}
-
-	/* putting the icon itself, not its tap area, on the text edge */
-	.research-theme-toggle {
-		right: calc(max(1.5rem, 50% - var(--measure) / 2) - 0.65rem);
-	}
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1451,6 +1413,26 @@ label.sidenote-number::after {
 
 .research-footer a {
 	text-decoration: none;
+}
+
+.research-footer button {
+	padding: 0;
+	border: none;
+	background: none;
+	font: inherit;
+	color: inherit;
+	cursor: pointer;
+}
+
+[data-theme="light"] .to-light,
+[data-theme="dark"] .to-dark {
+	display: none;
+}
+
+@media (scripting: none) {
+	.research-footer button {
+		display: none;
+	}
 }
 
 /* Below 1280px: no room in the margins */
@@ -1570,11 +1552,6 @@ label.sidenote-number::after {
 
 	.research {
 		padding: 3.75rem 1.25rem 3rem;
-	}
-
-	.research-theme-toggle {
-		top: 0.6rem;
-		right: calc(max(1.25rem, 50% - var(--measure) / 2 - 0.25rem) - 0.65rem);
 	}
 
 	.research-content h2 {
@@ -1764,7 +1741,6 @@ label.sidenote-number::after {
 		padding: 0;
 	}
 
-	.research-theme-toggle,
 	.research-toc,
 	.research-toc-menu,
 	.research-footer {

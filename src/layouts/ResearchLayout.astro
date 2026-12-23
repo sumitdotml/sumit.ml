@@ -2,7 +2,6 @@
 import "../styles/research.css";
 import type { ImageMetadata, MarkdownHeading } from "astro";
 import { ChevronDown, FileText, Globe } from "lucide-astro";
-import ThemeToggle from "../components/ThemeToggle.astro";
 import ThemeInit from "../components/scripts/ThemeInit.astro";
 import ViewCounter from "../components/ViewCounter.astro";
 import FallbackImage from "../assets/placeholder-image.png";
@@ -197,9 +196,6 @@ const sections = showToc
 	</head>
 
 	<body>
-		<header class="research-theme-toggle">
-			<ThemeToggle />
-		</header>
 		<main class="research">
 			<header class="research-header">
 				<h1 class="research-title">
@@ -412,7 +408,10 @@ const sections = showToc
 
 			<footer class="research-footer">
 				<a href="/research/">Back to Research</a>
-				<a href="/">sumit.ml</a>
+				<button type="button">
+					<span class="to-dark">Dark mode</span>
+					<span class="to-light">Light mode</span>
+				</button>
 			</footer>
 		</main>
 		<script>
@@ -425,6 +424,15 @@ const sections = showToc
 					history.hidden = isExpanded;
 				});
 			}
+
+			document
+				.querySelector(".research-footer button")!
+				.addEventListener("click", () => {
+					const root = document.documentElement;
+					const theme = root.dataset.theme === "dark" ? "light" : "dark";
+					root.dataset.theme = theme;
+					localStorage.setItem("theme", theme);
+				});
 
 			const menu = document.querySelector<HTMLDetailsElement>(
 				".research-toc-menu details",
