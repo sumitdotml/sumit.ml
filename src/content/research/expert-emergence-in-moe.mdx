@@ -21,6 +21,7 @@ draft: false
 
 import Cite from "../../components/research/Cite.astro";
 import Ref from "../../components/research/Ref.astro";
+import Sidenote from "../../components/research/Sidenote.astro";
 
 ## TL;DR
 
@@ -51,7 +52,7 @@ router_probs = F.softmax(router_logits, dim=-1)
 topk_weights, topk_indices = torch.topk(router_probs, k=1, dim=-1)
 ```
 
-For top-1 routing, each token is dispatched to exactly one expert. The forward pass uses the hard assignment (weight = 1.0), but gradients flow through the soft probability via a straight-through estimator <Cite id="bengio2013" authors="Bengio et al." year={2013} />. This lets the router learn from the loss signal even though the forward is discrete.
+For top-1 routing, each token is dispatched to exactly one expert. The forward pass uses the hard assignment (weight = 1.0), but gradients flow through the soft probability via a straight-through estimator <Cite id="bengio2013" authors="Bengio et al." year={2013} />.<Sidenote id="ste">**Straight-through estimator:** picking one expert is a hard choice with no useful gradient. The trick is to use the hard choice in the forward pass but, in the backward pass, treat it as if the output had been scaled by the router's soft probability for that expert. That gives the router a signal about whether sending this token to that expert lowered the loss.</Sidenote> This lets the router learn from the loss signal even though the forward is discrete.
 
 ### Expert Initialization
 
@@ -93,7 +94,7 @@ After balancing: 4,296 blocks per domain, 12,888 total (~6.6M tokens). At 10,000
 | No-LB ablation | Top-1, lb_coef=0 | 2,000 (early-stopped at 500) | Tests necessity of load balancing |
 | Top-2 directional | Top-2, 8 experts | 10,000 | Tests whether a second expert helps |
 
-All runs use `lr=5e-5`, cosine schedule, 10% warmup, `batch_size=2` with `grad_accum=4` (effective batch 8). All training ran on a single [PrimeIntellect](https://www.primeintellect.ai/) RTX 4090 24GB instance.
+All runs use `lr=5e-5`, cosine schedule, 10% warmup,<Sidenote id="schedule">**Warmup and cosine schedule:** the learning rate climbs linearly from zero over the first 10% of steps, then decays along half a cosine curve toward zero by the last step. Warmup keeps the first updates small while the optimizer's running estimates of gradient size are still unreliable.</Sidenote> `batch_size=2` with `grad_accum=4` (effective batch 8). All training ran on a single [PrimeIntellect](https://www.primeintellect.ai/) RTX 4090 24GB instance.
 
 
 ## 4. Results
@@ -151,7 +152,7 @@ Beyond domain-level patterns, I analyzed how the router handles different Python
 
 The router distinguishes between token types within the same domain. In layer 9, expert 0 handles 0.471 of NUMBER tokens and 0.429 of OP tokens, but only 0.125 of KEYWORDs. Expert 2 handles 0.447 of NAME tokens. The experts develop finer-grained preferences for syntactic roles, not just a coarse "this is code" distinction.
 
-The analysis uses majority-vote mapping from BPE token spans to Python tokenizer categories, running 200 code samples through the final model and accumulating expert assignments per token type.
+The analysis uses majority-vote mapping from BPE token spans to Python tokenizer categories,<Sidenote id="bpe">**BPE (byte-pair encoding):** GPT-2's tokenizer splits text into frequent subword pieces. Those pieces do not line up one to one with Python's own tokens: a name like `router_logits` can be several BPE pieces, and one piece can straddle a name and an operator. That mismatch is why a mapping step is needed.</Sidenote> running 200 code samples through the final model and accumulating expert assignments per token type.
 
 
 ## 6. Ablations
