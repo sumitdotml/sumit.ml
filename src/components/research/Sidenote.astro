@@ -1,0 +1,77 @@
+---
+interface Props {
+	id: string;
+}
+
+const { id } = Astro.props;
+const inputId = `sn-${id}`;
+---
+
+<span class="sidenote-wrapper"
+	><span class="sidenote-gap">&nbsp;</span><label
+		for={inputId}
+		class="margin-toggle sidenote-number"></label><input
+		type="checkbox"
+		id={inputId}
+		class="margin-toggle"
+		aria-label={`Show note: ${id.replaceAll("-", " ")}`}
+	/><span class="sidenote"><slot /></span></span
+>
+
+<script>
+	// moving notes up when they would run into a wide figure or table. Floated
+	// notes take no room in the article, so nothing else on the page moves
+	const GAP = 18;
+	const notes = Array.from(document.querySelectorAll<HTMLElement>(".sidenote"));
+	const column = notes[0].closest(".research-content")!;
+	const blocks = Array.from(
+		column.querySelectorAll<HTMLElement>(
+			".research-figure-wide, .research-table",
+		),
+	);
+
+	const place = () => {
+		notes.forEach((note) => note.style.removeProperty("--note-shift"));
+		blocks.forEach((block) => block.style.removeProperty("clear"));
+		if (getComputedStyle(notes[0]).float !== "right") return;
+
+		const columnRight = column.getBoundingClientRect().right;
+		let ceiling = -Infinity;
+		for (const block of blocks) {
+			const box = block.getBoundingClientRect();
+			// skipping narrow tables, since notes may sit beside them
+			if (box.right <= columnRight + 1) continue;
+
+			const above = notes.filter(
+				(note) =>
+					note.compareDocumentPosition(block) &
+						Node.DOCUMENT_POSITION_FOLLOWING &&
+					note.getBoundingClientRect().top >= ceiling,
+			);
+			let bottom = box.top - GAP;
+			const targets = above.map((note) => note.getBoundingClientRect().top);
+			for (let i = above.length - 1; i >= 0; i--) {
+				const { height } = above[i].getBoundingClientRect();
+				targets[i] = Math.min(targets[i], bottom - height);
+				bottom = targets[i] - GAP;
+			}
+			let lowest = ceiling;
+			above.forEach((note, i) => {
+				const target = Math.max(targets[i], lowest);
+				const { top, height } = note.getBoundingClientRect();
+				if (top - target > 1) {
+					note.style.setProperty("--note-shift", `${target - top}px`);
+				}
+				lowest = target + height + GAP;
+			});
+			// pushing the block down only when the notes above it cannot fit
+			if (lowest > box.top + 1) block.style.clear = "both";
+			ceiling = block.getBoundingClientRect().bottom + GAP;
+		}
+	};
+
+	place();
+	document.fonts.ready.then(place);
+	addEventListener("load", place);
+	addEventListener("resize", place);
+</script>

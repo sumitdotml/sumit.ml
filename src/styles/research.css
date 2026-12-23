@@ -1,3 +1,33 @@
+/* Research pages */
+
+/* matching the sizes of the web fonts, so text does not move when they load */
+@font-face {
+	font-family: "Source Serif Fallback";
+	src: local("Georgia");
+	size-adjust: 103%;
+	ascent-override: 100%;
+	descent-override: 34%;
+	line-gap-override: 0%;
+}
+
+@font-face {
+	font-family: "Inter Fallback";
+	src: local("Arial");
+	size-adjust: 107.1%;
+	ascent-override: 90.4%;
+	descent-override: 22.5%;
+	line-gap-override: 0%;
+}
+
+@font-face {
+	font-family: "JetBrains Mono Fallback";
+	src: local("Menlo");
+	size-adjust: 99.7%;
+	ascent-override: 102%;
+	descent-override: 30%;
+	line-gap-override: 0%;
+}
+
 *,
 *::before,
 *::after {
@@ -5,146 +35,235 @@
 }
 
 :root {
-	--research-font-serif: "EB Garamond", "Georgia", "Times New Roman", serif;
-	--research-font-mono: "Fira Code", "Monaco", "Consolas", monospace;
+	--font-serif: "Source Serif 4", "Source Serif Fallback", Georgia, serif;
+	--font-sans: "Inter", "Inter Fallback", Arial, sans-serif;
+	--font-mono:
+		"JetBrains Mono", "JetBrains Mono Fallback", "Courier New", monospace;
 
-	--research-text-color: #000000;
-	--research-link-color: #0000ee;
-	--research-bg-color: #ffffff;
-	--research-muted-color: #666666;
-	--research-soft-color: #888888;
-	--research-rule-color: #000000;
-	--research-subtle-rule-color: #d0d0d0;
-	--research-header-rule-color: #cccccc;
-	--research-code-bg-color: #fafafa;
-	--research-code-border-color: #333333;
+	--fs-body: 1.0625rem; /* 17px, in rem to follow the browser's text size */
+	--lh-body: 1.6;
+	--fs-title: 1.875rem;
+	--fs-h2: 1.4375rem;
+	--fs-h3: 1.15625rem;
+	--fs-note: 0.90625rem; /* margin notes, abstract */
+	--fs-ui: 0.84375rem; /* captions, tables, contents, byline details */
+	--fs-ui-small: 0.75rem; /* labels such as the code-block language */
 
-	--research-max-width: 720px;
-	--research-table-max-width: 1040px;
-	--research-font-size: 18px;
-	--research-line-height: 1.5;
+	--measure: 660px; /* reading column */
+	--wide: 1120px; /* wide figures and tables */
+	--note-width: 250px;
+	--note-gap: 40px;
 
-	--text-color: var(--research-text-color);
-	--accent-purple: var(--research-link-color);
+	--text: #282828;
+	--text-muted: #6b6866;
+	--text-soft: #72706d;
+	--rule: #e5e4e2;
+	--rule-strong: #c9c7c4;
+	--bg: #ffffff;
+	--surface: #f5f4f2;
+	--code-bg: #f3f3f2;
+	--code-text: #3a3633;
+	--link-underline: #b9b6b2;
+	--scroll-shadow: rgb(0 0 0 / 16%);
+	--accent: #8b5cf6; /* the site-wide purple from tokens.css */
+	--focus-ring: 2px solid var(--accent);
+	--note-text: #55514e; /* margin notes: quieter than the text, above 7:1 */
+
+	/* keeping one meaning per data color in every figure: orange = a uniformly
+	   scaled edit, blue = rank truncation and other structural edits, red =
+	   deleting directions or a collapse, ink = the full distilled model,
+	   gray = the unedited base */
+	--fig-canvas: var(--code-bg);
+	--fig-node: #ffffff;
+	--fig-ink: #262626;
+	--fig-muted: #636363;
+	--fig-faint: #9b9b9b;
+	--fig-grid: #dcdcda;
+	--fig-base: #a9a7a4;
+	--fig-accent: #d4622a;
+	--fig-accent-soft: #f6dccd;
+	--fig-accent-2: #2f6db3;
+	--fig-accent-2-soft: #d9e6f5;
+	--fig-warn: #c23a35;
+	--fig-warn-soft: #f5d6d4;
+
+	/* aliasing for site components (theme toggle, view counter) */
+	--text-color: var(--text);
+	--accent-purple: var(--accent);
+
 	color-scheme: light;
 }
 
-[data-theme="dark"] {
-	--research-text-color: #f1e9dc;
-	--research-link-color: #9fb7ff;
-	--research-bg-color: #24201a;
-	--research-muted-color: #c6bcad;
-	--research-soft-color: #a99f91;
-	--research-rule-color: #eadfce;
-	--research-subtle-rule-color: #50483d;
-	--research-header-rule-color: #6b6256;
-	--research-code-bg-color: #2b261f;
-	--research-code-border-color: #7a7062;
+/* leaving print out, so paper always gets the light tokens */
+@media not print {
+	[data-theme="dark"] {
+		--text: #ece5d8;
+		--text-muted: #b5ab9c;
+		--text-soft: #a3998a;
+		--rule: #3a342c;
+		--rule-strong: #575046;
+		--bg: #201d18;
+		--surface: #2a2620;
+		--code-bg: #2b2721;
+		--code-text: #e6dccb;
+		--link-underline: #6b6256;
+		--scroll-shadow: rgb(236 229 216 / 22%); /* a glow, black would not show */
+		--accent: #ae8bff;
+		--note-text: #c4baab;
 
-	--text-color: var(--research-text-color);
-	--accent-purple: var(--research-link-color);
-	color-scheme: dark;
+		--fig-canvas: var(--code-bg);
+		--fig-node: #36312a;
+		--fig-ink: #ece5d8;
+		--fig-muted: #bdb2a2;
+		--fig-faint: #8f8476;
+		--fig-grid: #48413a;
+		--fig-base: #8a8279;
+		--fig-accent: #ec8a5c;
+		--fig-accent-soft: #5a3b2b;
+		--fig-accent-2: #82b4e8;
+		--fig-accent-2-soft: #2f4258;
+		--fig-warn: #ee7b73;
+		--fig-warn-soft: #5a2f2c;
+
+		color-scheme: dark;
+	}
 }
 
 html {
-	font-size: var(--research-font-size);
+	-webkit-text-size-adjust: 100%;
 }
 
 body {
-	font-family: var(--research-font-serif);
-	font-size: 1rem;
-	line-height: var(--research-line-height);
-	color: var(--research-text-color);
-	background: var(--research-bg-color);
 	margin: 0;
-	padding: 0;
+	font-family: var(--font-serif);
+	font-size: var(--fs-body);
+	line-height: var(--lh-body);
+	font-optical-sizing: auto;
+	color: var(--text);
+	background: var(--bg);
+	overflow-x: clip;
 	-webkit-font-smoothing: antialiased;
 	text-rendering: optimizeLegibility;
 }
 
+a {
+	color: inherit;
+	text-decoration: underline;
+	text-decoration-color: var(--link-underline);
+	text-decoration-thickness: 1px;
+	text-underline-offset: 0.18em;
+	transition: text-decoration-color 0.15s ease;
+}
+
+a:hover {
+	text-decoration-color: currentColor;
+}
+
+:focus-visible {
+	outline: var(--focus-ring);
+	outline-offset: 2px;
+}
+
+/* keeping the ring off the bracket or comma beside a link */
+:is(.abstract, .research-content) a:focus-visible {
+	outline-offset: 0;
+}
+
+/* scrolling away with the page, so it never covers a margin note */
 .research-theme-toggle {
-	position: fixed;
-	top: 1rem;
-	right: 1rem;
+	--text-color: var(--text-muted);
+	position: absolute;
+	top: 0.85rem;
+	right: 0.85rem;
 	z-index: 10;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	background: transparent;
+	font-size: 1rem;
 }
 
-.research {
-	max-width: var(--research-max-width);
-	margin: 0 auto;
-	padding: 2.5rem 1.5rem 4rem;
+.research-theme-toggle .theme-toggle {
+	width: 40px;
+	height: 40px;
 }
 
-@media print {
-	.research {
-		max-width: none;
-		padding: 0;
+/* replacing the component's purple hover, which also sticks after a tap */
+.research-theme-toggle .theme-toggle:hover {
+	color: var(--text-color);
+}
+
+@media (hover: hover) {
+	.research-theme-toggle .theme-toggle:hover {
+		color: var(--text);
 	}
 }
 
-/* Header - classic style */
-.research-header {
-	text-align: center;
-	margin-bottom: 2.5rem;
+@media (scripting: none) {
+	.research-theme-toggle {
+		display: none;
+	}
 }
 
-.research-header::after {
-	content: "";
-	display: block;
-	width: 100%;
-	height: 1px;
-	background: var(--research-header-rule-color);
-	margin-top: 1.5rem;
+:is(
+	.research-theme-toggle button,
+	.revision-toggle,
+	.research-link,
+	.research-toc a,
+	.research-toc-menu summary,
+	.research-toc-menu a,
+	.research-footer a
+) {
+	-webkit-tap-highlight-color: transparent;
+}
+
+.research {
+	position: relative;
+	max-width: calc(var(--measure) + 3rem);
+	margin: 0 auto;
+	padding: 4.5rem 1.5rem 4rem;
+	counter-reset: sidenote-counter 0;
+}
+
+/* Header */
+
+.research-header {
+	container-type: inline-size;
+	text-align: center;
+	margin-bottom: 3rem;
 }
 
 .research-title {
-	font-size: 2.2rem;
-	font-weight: bold;
-	margin: 0 0 1.5rem 0;
+	margin: 0 auto 1.1rem;
+	max-width: 40rem;
+	font-size: var(--fs-title);
+	font-weight: 600;
 	line-height: 1.3;
+	letter-spacing: -0.005em;
+	text-wrap: balance;
 }
 
-/* Authors - displayed inline with spacing */
-.research-authors {
-	margin-bottom: 1rem;
-	line-height: 1.6;
+/* keeping names such as "DeepSeek-R1" on one line, unless a larger text size
+   makes them too wide for the column */
+@media (width > 760px) {
+	@container (width >= 33rem) {
+		.research-title-word {
+			white-space: nowrap;
+		}
+	}
 }
 
-.author {
-	display: inline-block;
-	text-align: center;
-	vertical-align: top;
+.research-byline,
+.research-date-container,
+.research-links {
+	font-family: var(--font-sans);
+	font-size: var(--fs-ui);
+	line-height: 1.4;
 }
 
-.author-name {
-	display: block;
-	font-size: 1rem;
-	font-variant: small-caps;
-	letter-spacing: 0.02em;
+.research-byline {
+	margin: 0 0 0.35rem;
+	color: var(--text);
 }
 
-.author-affiliation {
-	display: block;
-	font-size: 0.9rem;
-	font-style: italic;
-	color: var(--research-muted-color);
-	margin-top: 0.1rem;
-}
-
-.author-email {
-	display: block;
-	font-size: 0.75rem;
-	color: var(--research-muted-color);
-	font-family: var(--research-font-mono);
-	margin-top: 0.1rem;
-}
-
-.author-and {
-	display: inline;
+.research-byline .author-affiliation {
+	color: var(--text-muted);
 }
 
 .research-date-container {
@@ -152,47 +271,44 @@ body {
 	align-items: center;
 	justify-content: center;
 	gap: 0.5rem;
-	margin-top: 0.5rem;
-}
-
-.research-date {
-	font-size: 0.95rem;
-	color: var(--research-muted-color);
+	color: var(--text-muted);
 }
 
 .date-separator {
-	color: var(--research-soft-color);
+	color: var(--text-soft);
 }
 
 .revision-toggle {
-	background: none;
-	border: none;
 	padding: 0;
-	font-family: var(--research-font-serif);
-	font-size: 0.85rem;
-	color: var(--research-link-color);
-	cursor: pointer;
-	text-decoration: none;
-}
-
-.revision-toggle:hover {
+	border: none;
+	background: none;
+	font: inherit;
+	color: var(--text-muted);
 	text-decoration: underline;
+	text-decoration-color: var(--link-underline);
+	text-underline-offset: 0.18em;
+	cursor: pointer;
 }
 
-.revision-toggle[aria-expanded="true"]::after {
-	content: " ▴";
-	font-size: 0.7em;
-}
+@media (hover: hover) {
+	.revision-toggle:hover,
+	.research-toc a:hover,
+	.research-toc-menu a:hover,
+	.research-footer a:hover {
+		color: var(--text);
+	}
 
-.revision-toggle[aria-expanded="false"]::after {
-	content: " ▾";
-	font-size: 0.7em;
+	.research-link:hover span {
+		text-decoration: underline;
+		text-underline-offset: 0.18em;
+	}
 }
 
 .revision-history {
 	margin-top: 0.75rem;
-	font-size: 0.85rem;
-	color: var(--research-muted-color);
+	font-family: var(--font-sans);
+	font-size: var(--fs-ui);
+	color: var(--text-muted);
 	text-align: left;
 }
 
@@ -205,55 +321,52 @@ body {
 }
 
 .revision-history ul {
-	list-style: none;
 	margin: 0;
 	padding: 0;
+	list-style: none;
 }
 
 .revision-history li {
 	display: grid;
-	grid-template-columns: 6.5em 1fr;
+	grid-template-columns: 7em 1fr;
 	gap: 1em;
-	margin-bottom: 0.35rem;
-}
-
-.revision-history .revision-date {
-	color: var(--research-muted-color);
-	white-space: nowrap;
+	margin-bottom: 0.3rem;
 }
 
 .revision-history .revision-note {
-	color: var(--research-text-color);
+	color: var(--text);
 }
 
-.revision-history .revision-original {
-	color: var(--research-soft-color);
-	font-style: italic;
-}
-
-.revision-history .revision-original .revision-date,
 .revision-history .revision-original .revision-note {
-	color: inherit;
+	color: var(--text-muted);
 }
 
 .research-links {
 	display: flex;
+	flex-wrap: wrap;
 	justify-content: center;
-	gap: 1.5rem;
-	margin-top: 0.75rem;
+	gap: 1.4rem 1.25rem;
+	margin-top: 0.9rem;
 }
 
 .research-link {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.35rem;
-	font-size: 0.9rem;
-	color: var(--research-text-color);
+	color: var(--text);
 	text-decoration: none;
 }
 
-.research-link:hover {
-	text-decoration: underline;
+/* widening the tap area without moving anything */
+.research-link,
+.research-footer a {
+	position: relative;
+
+	&::before {
+		content: "";
+		position: absolute;
+		inset: -0.7rem -0.6rem;
+	}
 }
 
 .research-link svg,
@@ -261,421 +374,1467 @@ body {
 	flex-shrink: 0;
 }
 
-[data-theme="dark"] .research-link img[src="/icons/github.svg"],
-[data-theme="dark"] .research-link img[src="/icons/wandb.svg"] {
-	filter: invert(1) brightness(1.35);
-}
-
-[data-theme="dark"] .research-link img[src="/icons/huggingface.svg"] {
-	filter: none;
+@media not print {
+	[data-theme="dark"] .research-link img[src="/icons/github.svg"] {
+		filter: invert(1) brightness(1.35);
+	}
 }
 
 .abstract {
-	margin: 2rem 2.5rem;
-	font-size: 0.95rem;
+	margin: 0 0 3rem;
+	font-size: var(--fs-note);
+	line-height: 1.6;
 }
 
 .abstract h2 {
-	text-align: center;
-	font-size: 1.2rem;
-	font-variant: small-caps;
-	margin-top: 0;
-	margin-bottom: 0.75rem;
+	margin: 0 0 0.5rem;
+	font-family: var(--font-sans);
+	font-size: var(--fs-ui-small);
+	font-weight: 600;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--text-muted);
 }
 
 .abstract p {
-	text-align: justify;
+	margin: 0 0 0.6rem;
 }
 
-.keywords {
-	font-size: 0.9rem;
-	margin-top: 1rem;
+.abstract p:last-child {
+	margin-bottom: 0;
 }
+
+/* Body text */
 
 .research-content {
-	text-align: justify;
-	hyphens: auto;
-	-webkit-hyphens: auto;
-}
-
-.research-content h1,
-.research-content h2,
-.research-content h3,
-.research-content h4,
-.research-content h5,
-.research-content h6 {
-	font-family: var(--research-font-serif);
-	font-weight: bold;
-	margin-top: 2rem;
-	margin-bottom: 0.75rem;
-}
-
-.research-content h2 {
-	font-size: 1.563rem;
-	margin-top: 2.5rem;
-	margin-bottom: 0.75rem;
-	border-bottom: none;
-}
-
-.research-content h3 {
-	font-size: 1.25rem;
-	font-weight: 600;
-	margin-top: 1.75rem;
-}
-
-.research-content h4 {
-	font-size: 1.1rem;
-	font-style: italic;
+	text-align: left;
+	hyphens: manual;
+	-webkit-hyphens: manual;
+	overflow-wrap: break-word;
+	font-variant-ligatures: no-contextual; /* showing a typed -> as it is */
 }
 
 .research-content p {
-	margin: 0 0 0.75rem 0;
+	margin: 0 0 1.3rem;
 }
 
-a {
-	color: var(--research-link-color);
-	text-decoration: none;
+.research-content :is(h2, h3, h4) {
+	font-family: var(--font-serif);
+	font-weight: 600;
+	color: var(--text);
+	text-wrap: balance;
+	scroll-margin-top: 1.5rem;
 }
 
-a:hover {
-	text-decoration: underline;
+.research-content h2 {
+	margin: 3.25rem 0 1.2rem;
+	font-size: var(--fs-h2);
+	line-height: 1.3;
+	letter-spacing: -0.005em;
+}
+
+.research-content > h2:first-child {
+	margin-top: 0;
+}
+
+.research-content h3 {
+	margin: 2.4rem 0 0.7rem;
+	font-size: var(--fs-h3);
+	line-height: 1.35;
+}
+
+.research-content :is(h2, h3, h4) + :is(h3, .research-figure, .research-table) {
+	margin-top: 0;
+}
+
+.research-content h4 {
+	margin: 1.8rem 0 0.5rem;
+	font-size: var(--fs-body);
+	font-style: italic;
+	line-height: 1.4;
+}
+
+.research-content hr {
+	margin: 2.5rem 0;
+	border: 0;
+	border-top: 1px solid var(--rule);
+}
+
+/* leaving the separation to the space above an h2 */
+.research-content hr:has(+ h2),
+.research-content hr:has(+ .research-figure + h2) {
+	display: none;
 }
 
 .research-content ul,
 .research-content ol {
-	margin: 1rem 0;
-	padding-left: 2rem;
+	margin: 0 0 1.3rem;
+	padding-left: 1.4rem;
 }
 
 .research-content li {
-	margin-bottom: 0.4rem;
+	margin-bottom: 0.3rem;
+	padding-left: 0.15rem;
 }
 
-.research-content code {
-	font-family: var(--research-font-mono);
-	font-size: 0.875em;
-	background: none;
-	padding: 0;
+.research-content li > ul,
+.research-content li > ol {
+	margin-top: 0.3rem;
+	margin-bottom: 0;
 }
 
-/* Code blocks - LaTeX style with syntax highlighting */
-.research-content pre {
-	font-family: var(--research-font-mono);
-	font-size: 0.8rem;
-	background-color: var(--research-code-bg-color);
-	border: 1px solid var(--research-code-border-color);
-	border-radius: 0;
-	padding: 0.75rem 1rem;
-	overflow-x: auto;
-	margin: 1.5rem 0;
+.research-content li::marker {
+	color: var(--text-muted);
 }
 
-.research-content pre.astro-code,
-.research-content pre.astro-code code,
-.research-content pre.astro-code code span {
-	color: var(--shiki-light);
-	background: transparent;
-}
-
-[data-theme="dark"] .research-content pre.astro-code,
-[data-theme="dark"] .research-content pre.astro-code code,
-[data-theme="dark"] .research-content pre.astro-code code span {
-	color: var(--shiki-dark);
-}
-
-.research-content pre code {
-	background: none;
-	padding: 0;
+.research-content strong {
+	font-weight: 600;
 }
 
 .research-content blockquote {
-	margin: 1.5rem 2rem;
-	padding-left: 1rem;
-	border-left: 2px solid var(--research-header-rule-color);
+	margin: 1.5rem 0;
+	padding: 0.1rem 0 0.1rem 1.1rem;
+	border-left: 2px solid var(--rule-strong);
+	color: var(--text-muted);
+}
+
+.research-content blockquote p:last-child {
+	margin-bottom: 0;
+}
+
+.research-content img {
+	display: block;
+	max-width: 100%;
+	height: auto;
+	margin: 1.75rem auto 0.5rem;
+	border-radius: 8px;
+}
+
+/* dimming light chart images, since inverting would change their colors */
+@media not print {
+	[data-theme="dark"] .research-content img {
+		filter: brightness(0.9);
+	}
+}
+
+/* Code */
+
+/* matching JetBrains Mono's taller x-height to the serif at 0.84em, and
+   turning ligatures off so `->` shows the characters that were typed */
+.abstract code,
+.research-content code,
+.sidenote code,
+.research-figure code {
+	padding: 0.06em 0.22em;
+	border-radius: 3px;
+	background: var(--code-bg);
+	color: var(--code-text);
+	font-family: var(--font-mono);
+	font-size: 0.84em;
+	font-weight: 400;
+	font-variant-ligatures: none;
+	font-feature-settings:
+		"liga" 0,
+		"calt" 0;
+	letter-spacing: -0.01em;
+	hyphens: none;
+	-webkit-hyphens: none;
+	overflow-wrap: break-word;
+	-webkit-box-decoration-break: clone;
+	box-decoration-break: clone;
+}
+
+/* keeping a flag such as --max-model-len from breaking after its dashes */
+.research-content .code-short {
+	white-space: nowrap;
+}
+
+.research-content a code,
+.sidenote a code {
+	padding: 0;
+	background: none;
+	color: inherit;
+}
+
+.research-content :is(h2, h3, h4) code {
+	padding: 0;
+	background: none;
+	color: inherit;
+	font-size: 0.86em;
+	font-weight: 500;
+}
+
+.research-content pre {
+	position: relative;
+	margin: 1.5rem 0;
+	padding: 2.1rem 1.25rem 1.1rem;
+	overflow-x: auto;
+	border: 0;
+	border-radius: 7px;
+	--frame-bg: var(--code-bg);
+	background-color: var(--frame-bg) !important;
+	font-family: var(--font-mono);
+	font-size: var(--fs-ui);
+	line-height: 1.6;
+	font-variant-ligatures: none;
+	font-feature-settings:
+		"liga" 0,
+		"calt" 0;
+	tab-size: 4;
+}
+
+.research-content pre[data-language]::before {
+	content: attr(data-language);
+	position: absolute;
+	top: 0.7rem;
+	left: 1.25rem;
+	font-family: var(--font-sans);
+	font-size: var(--fs-ui-small);
+	color: var(--text-soft);
+	text-transform: lowercase;
+}
+
+.research-content pre:not([data-language]),
+.research-content pre[data-language="plaintext"],
+.research-content pre[data-language="text"] {
+	padding-top: 1.1rem;
+}
+
+.research-content pre[data-language="plaintext"]::before,
+.research-content pre[data-language="text"]::before {
+	content: none;
+}
+
+.research-content pre code {
+	padding: 0;
+	border-radius: 0;
+	background: none;
+	color: inherit;
+	font-size: inherit;
+	letter-spacing: normal;
+	overflow-wrap: normal;
+}
+
+.research-content pre.astro-code,
+.research-content pre.astro-code code span {
+	color: var(--shiki-light);
+}
+
+@media not print {
+	[data-theme="dark"] .research-content pre.astro-code,
+	[data-theme="dark"] .research-content pre.astro-code code span {
+		color: var(--shiki-dark);
+	}
+}
+
+/* Math */
+
+/* compensating for the smaller x-height of KaTeX's Computer Modern */
+.katex {
+	font-size: 1.04em !important;
+}
+
+.research-content .katex-display {
+	margin: 1.5rem 0 !important;
+	overflow-x: auto;
+	overflow-y: hidden;
+	padding: 0.2rem 0;
+}
+
+/* Numbers */
+
+.no-break {
+	white-space: nowrap;
+}
+
+.research-number {
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.research-var {
+	font-family: KaTeX_Math, var(--font-serif);
+	font-size: 1.04em;
 	font-style: italic;
+	line-height: 0; /* keeping its line as tall as the others */
+}
+
+.research-content table .research-var,
+.research-caption .research-var {
+	font-family: inherit;
+	font-size: inherit;
+}
+
+/* Tables */
+
+.research-content .research-table {
+	position: relative;
+	margin: 1.75rem 0;
+	overflow-x: auto;
+	-webkit-overflow-scrolling: touch;
+}
+
+/* giving a table two possible widths: the reading column or the width of a
+   wide figure. The plugin in astro.config.ts picks one from the cell text */
+@media screen and (width > 960px) {
+	.research-content
+		:is(.research-figure.research-figure-wide, .research-table-wide) {
+		width: min(var(--wide), calc(100vw - 4rem));
+		margin-left: 50%;
+		transform: translateX(-50%);
+	}
+
+	.research-content .research-figure.research-figure-medium {
+		width: min(864px, calc(100vw - 4rem));
+	}
+
+	.research-content .research-table-wide > table {
+		min-width: var(--min);
+	}
+}
+
+/* sizing columns to their text, also with a width from the plugin */
+@media screen and (width > 760px) {
+	.research-content col {
+		width: var(--col);
+	}
+}
+
+/* reserving room for margin notes only when the script that places them is off */
+@media (scripting: none) {
+	.research-content :is(.research-figure-wide, .research-table-wide) {
+		clear: both;
+	}
+}
+
+/* showing a shadow on each edge that has more to scroll to: the first two
+   layers scroll with the content and cover the shadows at each end. The script
+   in astro.config.ts sets the role only while a frame scrolls */
+.research-table,
+.research-figure-canvas,
+.research-content .katex-display {
+	--frame-bg: var(--bg);
+	background-color: var(--frame-bg);
+}
+
+:is(
+	.research-table,
+	.research-figure-canvas,
+	.research-content pre,
+	.research-content .katex-display
+)[role="region"] {
+	background-image:
+		linear-gradient(to right, var(--frame-bg) 40%, transparent),
+		linear-gradient(to left, var(--frame-bg) 40%, transparent),
+		linear-gradient(to right, var(--scroll-shadow), transparent),
+		linear-gradient(to left, var(--scroll-shadow), transparent);
+	background-position: left, right, left, right;
+	background-repeat: no-repeat;
+	background-size:
+		2.5rem 100%,
+		2.5rem 100%,
+		0.9rem 100%,
+		0.9rem 100%;
+	background-attachment: local, local, scroll, scroll;
 }
 
 .research-content table {
-	width: max-content;
-	min-width: 100%;
-	max-width: min(var(--research-table-max-width), calc(100vw - 2rem));
-	border-collapse: collapse;
-	margin: 1.5rem 50%;
-	transform: translateX(-50%);
-	font-size: 0.84rem;
-	line-height: 1.25;
-	font-variant-numeric: tabular-nums;
-}
-
-.research-content table caption {
-	caption-side: bottom;
-	text-align: left;
-	font-size: 0.85rem;
-	padding-top: 0.5rem;
+	width: 100%;
+	margin: 0;
+	border-collapse: separate; /* keeping the rules on sticky cells */
+	border-spacing: 0;
+	font-family: var(--font-sans);
+	font-size: var(--fs-ui);
+	line-height: 1.4;
+	color: var(--text);
 }
 
 .research-content th,
 .research-content td {
-	padding: 0.45rem 0.5rem;
+	padding: 0.6rem 0.5rem;
+	border-bottom: 1px solid var(--rule);
 	text-align: left;
-	border: 0;
+	vertical-align: top;
 }
 
 .research-content th {
-	font-weight: bold;
-	line-height: 1.15;
-	overflow-wrap: normal;
-	word-break: normal;
+	border-bottom-color: var(--rule-strong);
+	font-weight: 500;
+	color: var(--text-muted);
+	vertical-align: bottom;
 }
 
-.research-content thead th {
-	border-bottom: 1.5px solid var(--research-rule-color);
-}
-
-.research-content thead tr:first-child th {
-	border-top: 1.5px solid var(--research-rule-color);
-}
-
-.research-content tbody tr + tr td {
-	border-top: 0.5px solid var(--research-subtle-rule-color);
+.research-content :is(th, td):first-child {
+	border-right: 1px solid var(--rule);
 }
 
 .research-content tbody tr:last-child td {
-	border-bottom: 1.5px solid var(--research-rule-color);
+	border-bottom-color: var(--rule-strong);
 }
 
-.research-content table:has(thead th:nth-child(2):last-child) {
-	width: min(100%, var(--research-max-width));
-	min-width: 0;
-	max-width: var(--research-max-width);
+/* separating a text column from the numbers that end right beside it */
+.research-content
+	:is(th, td)[style*="right"]
+	+ :is(th, td):not([style*="right"]) {
+	padding-left: 1.5rem;
 }
 
-.research-content table:has(thead th:nth-child(2):last-child) th:first-child,
-.research-content table:has(thead th:nth-child(2):last-child) td:first-child {
-	width: 14rem;
+.research-content .numeric {
+	font-variant-numeric: tabular-nums;
+}
+
+.research-content td[style*="right"] {
 	white-space: nowrap;
 }
 
-.research-content table:has(thead th:nth-child(2):last-child) th:last-child,
-.research-content table:has(thead th:nth-child(2):last-child) td:last-child {
-	width: auto;
+/* letting a link that is alone in its cell be tapped anywhere in the cell */
+.research-content td:not(:first-child):has(> .cell-link) {
+	position: relative;
 }
 
-@media (max-width: 760px) {
-	.research-theme-toggle {
-		position: absolute;
-		top: 0.75rem;
-		right: 0.75rem;
-	}
-
-	.research-content table {
-		display: block;
-		width: 100%;
-		min-width: 0;
-		max-width: 100%;
-		margin: 1.25rem 0;
-		transform: none;
-		overflow-x: auto;
-		-webkit-overflow-scrolling: touch;
-	}
-
-	.research-content table:has(thead th:nth-child(2):last-child) {
-		width: 100%;
-		max-width: 100%;
-	}
-
-	.research-content th,
-	.research-content td {
-		white-space: nowrap;
-	}
+.research-content td:not(:first-child) > .cell-link::before {
+	content: "";
+	position: absolute;
+	inset: 0;
 }
 
-.research-content img {
-	max-width: 100%;
-	height: auto;
-	display: block;
-	margin: 1.5rem auto;
+.research-content td strong {
+	font-weight: 600;
 }
 
-.research-content figure {
-	margin: 2rem 0;
-	text-align: center;
+.research-content table code {
+	padding: 0;
+	background: none;
+	font-size: 0.92em;
 }
 
-.research-content figcaption {
-	font-size: 0.9rem;
-	margin-top: 0.5rem;
-	font-style: italic;
+.research-content th code {
+	overflow-wrap: normal;
+	white-space: nowrap;
 }
 
-.katex {
-	font-size: 1em !important;
+.research-content table .katex {
+	font-size: 1.08em !important;
 }
 
-.katex-display {
-	margin: 1.5rem 0 !important;
+.research-content .research-caption,
+.research-content .research-figure figcaption {
+	margin: 0.75rem 0 1.75rem;
+	font-family: var(--font-sans);
+	font-size: var(--fs-ui);
+	font-style: normal;
+	line-height: 1.5;
+	color: var(--text-muted);
+	text-align: left;
+}
+
+.research-content .research-figure figcaption {
+	max-width: var(--measure);
+	margin: 0.9rem auto 0;
+}
+
+.research-content .research-caption strong,
+.research-content .research-figure figcaption strong {
+	font-weight: 600;
+	color: var(--text);
+}
+
+.research-content .research-caption code,
+.research-content .research-figure figcaption code {
+	padding: 0;
+	background: none;
+	color: inherit;
+	font-size: 0.92em;
+}
+
+.research-content .research-table + .research-caption {
+	margin-top: -0.9rem;
+}
+
+/* Figures */
+
+.research-content .research-figure {
+	margin: 2.25rem 0;
+	text-align: left;
+}
+
+.research-figure-canvas {
+	position: relative;
+	width: 100%;
 	overflow-x: auto;
-	overflow-y: hidden;
+	-webkit-overflow-scrolling: touch;
 }
 
-.footnote-ref {
-	font-size: 0.75em;
-	vertical-align: super;
+/* turning the charts' off-white paper into pure white and multiplying it away,
+   so the frame and its edge shadow show through */
+.research-figure-canvas:has(> img) {
+	--frame-bg: var(--code-bg);
+	isolation: isolate;
+	border-radius: 12px;
+	scrollbar-width: thin;
+}
+
+.research-content .research-figure-canvas > img {
+	width: 100%;
+	margin: 0;
+	border-radius: 0;
+	filter: brightness(1.04);
+	mix-blend-mode: multiply;
+}
+
+@media not print {
+	[data-theme="dark"] .research-figure:not(.research-figure-invert) {
+		.research-figure-canvas:has(> img) {
+			--frame-bg: #f3f3f2;
+			--scroll-shadow: rgb(0 0 0 / 22%);
+			filter: brightness(0.9);
+		}
+	}
+
+	/* inverting lightness but not hue, then pushing the paper to pure black so
+	   that screen blending leaves exactly the dark canvas. The last two steps
+	   keep large light areas from glaring */
+	[data-theme="dark"] .research-figure-invert .research-figure-canvas > img {
+		filter: invert(1) hue-rotate(180deg) contrast(1.1) saturate(1.6)
+			brightness(0.8);
+		mix-blend-mode: screen;
+	}
+}
+
+.research-figure-open {
+	position: relative;
+	margin-left: 0.4em;
+	white-space: nowrap;
+}
+
+/* widening the tap area without moving the caption */
+.research-figure-open::before {
+	content: "";
+	position: absolute;
+	inset: -0.9rem -0.6rem;
+}
+
+.research-figure-canvas:has(> svg),
+.research-figure-canvas:has(> .wt) {
+	--frame-bg: var(--fig-canvas);
+	padding: 28px 32px 24px;
+	border-radius: 12px;
+}
+
+.research-figure svg {
+	display: block;
+	width: 100%;
+	height: auto;
+	overflow: visible;
+	font-family: var(--font-sans);
+	font-variant-numeric: tabular-nums;
+	color: var(--fig-ink);
+}
+
+/* Worked example (Fig3WorkedTrace) */
+.wt {
+	font-family: var(--font-sans);
+	font-size: var(--fs-ui);
+	line-height: 1.45;
+	text-align: left;
+	--tone: var(--fig-faint);
+}
+
+.wt [data-tone="accent"],
+.wt[data-tone="accent"] {
+	--tone: var(--fig-accent);
+}
+
+.wt [data-tone="ink"] {
+	--tone: var(--fig-ink);
+}
+
+.wt [data-tone="warn"] {
+	--tone: var(--fig-warn);
+}
+
+.wt [data-tone="muted"] {
+	--tone: var(--fig-faint);
+}
+
+.wt-eyebrow {
+	margin: 0 0 0.35rem;
+	font-size: var(--fs-ui-small);
+	font-weight: 600;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--text-muted);
+}
+
+.wt-problem {
+	margin-bottom: 1.25rem;
+}
+
+.wt-question {
+	margin: 0 0 0.25rem;
+	font-family: var(--font-serif);
+	font-size: 1.15rem;
+	color: var(--text);
+}
+
+.wt-eq {
+	font-family: KaTeX_Main, var(--font-serif);
+	white-space: nowrap;
+}
+
+.wt-solution {
+	margin: 0;
+	color: var(--text-muted);
+}
+
+.wt-solution strong {
+	font-weight: 600;
+	color: var(--text);
+}
+
+.research-content .wt-cards {
+	display: grid;
+	grid-template-columns: repeat(5, minmax(0, 1fr));
+	gap: 12px;
+	margin: 0 0 1.5rem;
+	padding: 0;
+	list-style: none;
+	font-variant-numeric: tabular-nums;
+}
+
+.research-content .wt-card {
+	display: flex;
+	flex-direction: column;
+	gap: 0.6rem;
+	margin: 0;
+	padding: 14px 14px 16px;
+	border-radius: 8px;
+	background: var(--fig-node);
+}
+
+.wt-card p {
+	margin: 0;
+}
+
+.wt-name {
+	display: flex;
+	align-items: center;
+	gap: 0.45rem;
+	min-height: 2.6em;
+	font-weight: 600;
+	line-height: 1.3;
+	color: var(--text);
+}
+
+.wt-dot {
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--tone);
+}
+
+.wt-answer {
+	display: flex;
+	align-items: baseline;
+	gap: 0.4rem;
+	font-size: 1.75rem;
+	font-weight: 600;
+	line-height: 1.1;
+	letter-spacing: -0.01em;
+	color: var(--text);
+}
+
+.wt-mark {
+	font-size: 1.125rem;
+}
+
+.wt-answer.is-right .wt-mark {
+	color: var(--fig-accent-2);
+}
+
+.wt-answer.is-wrong .wt-mark {
+	color: var(--fig-warn);
+}
+
+.wt-length {
+	display: flex;
+	flex-direction: column;
+	gap: 0.3rem;
+}
+
+.wt-bar {
+	display: block;
+	height: 8px;
+	border-radius: 4px;
+	background: var(--fig-canvas);
+	overflow: hidden;
+}
+
+.wt-bar > span {
+	display: block;
+	height: 100%;
+	border-radius: 4px;
+	background: var(--tone);
+}
+
+.wt-tokens {
+	color: var(--text-muted);
+}
+
+.wt-facts {
+	display: grid;
+	grid-template-columns: 1fr auto;
+	gap: 0.15rem 0.5rem;
+	margin: 0;
+	color: var(--text-muted);
+}
+
+.wt-facts dt,
+.wt-facts dd {
+	margin: 0;
+}
+
+.wt-facts dd {
+	text-align: right;
+	color: var(--text);
+}
+
+.wt-grade {
+	align-self: flex-start;
+	margin-top: auto;
+	padding: 0.1rem 0.55rem;
+	border-radius: 99px;
+	font-size: var(--fs-ui-small);
+	font-weight: 500;
+	white-space: nowrap;
+}
+
+.wt-grade-pass {
+	background: var(--fig-accent-2-soft);
+	color: var(--fig-accent-2);
+}
+
+.wt-grade-partial {
+	background: var(--fig-accent-soft);
+	color: var(--fig-accent);
+}
+
+.wt-grade-fail {
+	background: var(--fig-warn-soft);
+	color: var(--fig-warn);
+}
+
+.wt-excerpt {
+	margin-bottom: 0.45rem;
+	border-radius: 8px;
+	background: var(--fig-node);
+}
+
+.wt-excerpt summary {
+	display: flex;
+	align-items: center;
+	gap: 0.55rem;
+	padding: 0.65rem 0.9rem;
+	cursor: pointer;
+	list-style: none;
+}
+
+.wt-excerpt summary::-webkit-details-marker {
+	display: none;
+}
+
+.wt-excerpt summary::after {
+	content: "+";
+	margin-left: auto;
+	font-size: 1.1em;
+	color: var(--text-muted);
+}
+
+.wt-excerpt[open] summary::after {
+	content: "−";
+}
+
+.wt-excerpt-name {
+	font-weight: 500;
+	color: var(--text);
+}
+
+.wt-excerpt-meta {
+	color: var(--text-muted);
+}
+
+.research-content pre.wt-text {
+	margin: 0;
+	padding: 0.2rem 0.95rem 0.95rem 1.95rem;
+	border-radius: 0;
+	background: transparent !important;
+	font-size: 0.78125rem;
+	line-height: 1.6;
+	color: var(--code-text);
+	white-space: pre-wrap;
+}
+
+/* Margin notes */
+
+/* anchoring the hidden checkbox, so it cannot widen the page from inside a
+   scrolling table */
+.sidenote-wrapper {
+	position: relative;
+	display: inline;
+}
+
+/* ending the word before a note, so a double-click selects only that word */
+.sidenote-gap {
+	font-size: 0;
+}
+
+input.margin-toggle {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	white-space: nowrap;
+	border: 0;
+}
+
+.sidenote-wrapper:has(input.margin-toggle:focus-visible)
+	label.sidenote-number::after {
+	outline: var(--focus-ring);
+	outline-offset: 2px;
+}
+
+/* removing the toggle from the tab order, since margin notes are always open */
+@media (width >= 1280px) {
+	input.margin-toggle {
+		display: none;
+	}
+}
+
+label.sidenote-number {
+	counter-increment: sidenote-counter 1;
+	display: inline;
+	cursor: default;
+}
+
+label.sidenote-number::after {
+	content: counter(sidenote-counter);
+	position: relative;
+	top: -0.5em;
+	margin-left: 0.06em;
+	font-family: var(--font-sans);
+	font-size: 0.62em;
+	font-weight: 500;
+	line-height: 0;
+	color: inherit;
+	font-variant-numeric: tabular-nums;
+}
+
+.sidenote {
+	float: right;
+	clear: right;
+	width: var(--note-width);
+	/* --note-shift comes from the script in Sidenote.astro */
+	margin: calc(0.2rem + var(--note-shift, 0px))
+		calc(-1 * (var(--note-width) + var(--note-gap))) 1.1rem 0;
+	font-family: var(--font-serif);
+	font-size: var(--fs-note);
+	font-style: normal;
+	font-weight: 400;
+	line-height: 1.45;
+	color: var(--note-text);
+	text-align: left;
+	hyphens: none;
+	-webkit-hyphens: none;
+}
+
+.sidenote::before {
+	content: counter(sidenote-counter);
+	margin-right: 0.35em;
+	font-family: var(--font-sans);
+	font-size: 0.72em;
+	font-weight: 500;
+	color: inherit;
+	vertical-align: 0.35em;
 	line-height: 0;
 }
 
-/* for the sake of inline citations*/
-.cite {
-	/* Inline with text */
+.sidenote strong {
+	font-weight: 600;
+	color: var(--text);
 }
 
-.cite a {
-	color: var(--research-link-color);
+.sidenote .katex {
+	font-size: 1em !important;
+}
+
+/* Contents */
+
+.research-body {
+	position: relative;
+}
+
+/* spanning the whole article, so the list inside it can stick */
+.research-toc {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	/* lining the labels up with the left edge of wide figures */
+	left: calc((var(--measure) - var(--wide)) / 2 - 0.85rem - 2px);
+	width: 200px;
+}
+
+.research-toc ol,
+.research-toc-menu ol {
+	margin: 0;
+	padding: 0;
+	font-family: var(--font-sans);
+	font-size: var(--fs-ui);
+	line-height: 1.4;
+	list-style: none;
+}
+
+.research-toc ol.is-sticky {
+	position: sticky;
+	top: 3rem;
+	max-height: calc(100vh - 6rem);
+	overflow-y: auto;
+	scrollbar-width: none;
+	transition:
+		opacity 0.2s ease,
+		visibility 0.2s;
+}
+
+/* hiding at once, so a fast scroll never shows it over a figure */
+.research-toc ol.is-hidden {
+	opacity: 0;
+	visibility: hidden;
+	transition: none;
+}
+
+.research-toc a,
+.research-toc-menu a {
+	color: var(--text-muted);
 	text-decoration: none;
 }
 
-.cite a:hover {
-	text-decoration: underline;
+.research-toc a {
+	display: block;
+	margin: 0.3rem 0;
+	padding: 0.1rem 0 0.1rem 0.85rem;
+	border-left: 2px solid transparent;
+	overflow-wrap: break-word;
+	text-wrap: balance;
+	transition: color 0.15s ease;
 }
+
+.research-toc a[aria-current] {
+	color: var(--text);
+	border-left-color: var(--text);
+}
+
+/* drawing the ring inside, where the scrolling list cannot clip it */
+.research-toc a:focus-visible {
+	outline-offset: -2px;
+}
+
+/* moving the rail clear of the widest figure once there is room */
+@media (width >= 1640px) {
+	.research-toc {
+		left: calc((var(--measure) - var(--wide)) / 2 - 224px);
+	}
+}
+
+.research-toc-menu {
+	display: none;
+	margin-bottom: 2.25rem;
+	border-block: 1px solid var(--rule);
+	font-family: var(--font-sans);
+	font-size: var(--fs-ui);
+}
+
+.research-toc-menu summary {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	min-height: 44px;
+	color: var(--text);
+	cursor: pointer;
+	list-style: none;
+}
+
+.research-toc-menu summary::-webkit-details-marker {
+	display: none;
+}
+
+/* pulling the arrow itself, not its empty box, onto the text edge */
+.research-toc-menu summary svg {
+	margin-right: -3.4px;
+	color: var(--text-muted);
+}
+
+.research-toc-menu details[open] summary svg {
+	transform: rotate(180deg);
+}
+
+.research-toc-menu ol {
+	padding-bottom: 0.6rem;
+}
+
+.research-toc-menu a {
+	display: block;
+	padding: 0.65rem 0;
+}
+
+@media screen and (width < 1280px) {
+	.research-toc {
+		display: none;
+	}
+
+	.research-toc-menu {
+		display: block;
+	}
+
+	/* putting the icon itself, not its tap area, on the text edge */
+	.research-theme-toggle {
+		right: calc(max(1.5rem, 50% - var(--measure) / 2) - 0.65rem);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.research-toc ol,
+	.research-toc a {
+		transition: none;
+	}
+}
+
+/* References, footer */
 
 .references {
-	margin-top: 3rem;
+	margin-top: 3.25rem;
 }
 
-.references h2 {
-	font-size: 1.6rem;
-	font-weight: bold;
-	margin-bottom: 1.5rem;
+.research-content .references h2 {
+	margin-top: 0;
 }
 
 .reference {
-	margin-bottom: 1rem;
-	font-size: 0.95rem;
-	line-height: 1.6;
-	padding-left: 2rem;
-	text-indent: -2rem;
+	margin-bottom: 0.8rem;
+	padding-left: 1.5rem;
+	text-indent: -1.5rem;
+	font-size: var(--fs-note);
+	line-height: 1.5;
 }
 
-.ref-authors::after {
-	content: " ";
-}
-
+.ref-authors::after,
 .ref-year::after {
 	content: " ";
 }
 
-.ref-title {
-	/* Title not italic, but da venue is italic */
-}
-
-.ref-venue {
-	/* Venue in italic via <em> in component */
-}
-
-.acknowledgments {
-	margin-top: 3rem;
-	padding-top: 1rem;
-	border-top: 1px solid var(--research-header-rule-color);
-}
-
-.acknowledgments h2 {
-	font-size: 1rem;
-	font-weight: bold;
-}
-
-.acknowledgments p {
-	font-size: 0.9rem;
+.cite a {
+	text-decoration-color: var(--link-underline);
 }
 
 .research-footer {
+	display: flex;
+	justify-content: space-between;
 	margin-top: 4rem;
-	padding-top: 1rem;
-	border-top: 1px solid var(--research-header-rule-color);
-	text-align: center;
-	font-size: 0.85rem;
+	padding-top: 1.25rem;
+	border-top: 1px solid var(--rule);
+	font-family: var(--font-sans);
+	font-size: var(--fs-ui);
+	color: var(--text-muted);
 }
 
-.research-footer .separator {
-	margin: 0 0.5rem;
-	color: var(--research-header-rule-color);
+.research-footer a {
+	text-decoration: none;
 }
 
-@media (max-width: 768px) {
+/* Below 1280px: no room in the margins */
+
+@media screen and (width < 1280px) {
+	label.sidenote-number {
+		position: relative;
+		cursor: pointer;
+		-webkit-tap-highlight-color: transparent;
+	}
+
+	/* widening the tap area around the small number */
+	label.sidenote-number::before {
+		content: "";
+		position: absolute;
+		inset: -0.6rem -0.7rem;
+	}
+
+	label.sidenote-number::after {
+		top: -0.35em;
+		margin: 0 -0.1em 0 0.15em;
+		padding: 0.1em 0.45em;
+		border-radius: 99px;
+		background: var(--rule);
+		font-size: var(--fs-ui-small);
+	}
+
+	.sidenote-wrapper:has(input.margin-toggle:checked)
+		label.sidenote-number::after {
+		background: var(--text);
+		color: var(--bg);
+	}
+
+	/* floating at full width, so the note drops below the line that holds the
+	   number and the rest of that line stays where it was */
+	.sidenote {
+		display: none;
+		float: left;
+		clear: both;
+		width: 100%;
+		height: 0;
+		margin: 0;
+		padding: 0 0.95rem;
+		overflow: hidden;
+		border-radius: 6px;
+		background: var(--surface);
+		color: var(--text);
+		opacity: 0;
+		interpolate-size: allow-keywords;
+		transition-property: height, margin, padding, opacity, display;
+		transition-duration: 0.16s;
+		transition-behavior: allow-discrete;
+	}
+
+	input.margin-toggle:checked + .sidenote {
+		display: block;
+		height: auto;
+		margin: 8px 0 11px;
+		padding-block: 11px;
+		line-height: 21px;
+		opacity: 1;
+	}
+
+	@starting-style {
+		input.margin-toggle:checked + .sidenote {
+			height: 0;
+			margin-block: 0;
+			padding-block: 0;
+			opacity: 0;
+		}
+	}
+
+	/* keeping an opened note inside its own paragraph */
+	.research-content :is(p, li):has(.sidenote)::after {
+		content: "";
+		display: block;
+		clear: both;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.sidenote {
+		transition: none;
+	}
+}
+
+/* Tablets and phones */
+
+@media screen and (width <= 960px) {
+	/* scrolling charts inside their frame, since shrinking them to the column
+	   would put their labels below about 11px */
+	.research-content .research-figure-canvas > img {
+		width: 960px;
+		max-width: none;
+	}
+
+	:where(.research-figure:not(.research-figure-fit))
+		.research-figure-canvas
+		> svg {
+		min-width: 880px;
+	}
+
+	.research-figure-medium:where(:not(.research-figure-fit))
+		.research-figure-canvas
+		> svg {
+		min-width: 670px;
+	}
+}
+
+@media screen and (width <= 760px) {
 	:root {
-		--research-font-size: 17px;
-	}
-
-	.research-title {
-		font-size: 2rem;
-	}
-
-	.abstract h2 {
-		font-size: 1.5rem;
-	}
-
-	.research-content h2 {
-		font-size: 1.5rem;
-	}
-
-	.research-content h3 {
-		font-size: 1.2rem;
-	}
-
-	.research-content h4 {
-		font-size: 1.05rem;
-	}
-}
-
-@media (max-width: 600px) {
-	:root {
-		--research-font-size: 16px;
+		--fs-body: 1.03125rem;
+		--fs-title: 1.5625rem;
+		--fs-h2: 1.3125rem;
+		--fs-h3: 1.09375rem;
 	}
 
 	.research {
-		padding: 3.25rem 1rem 3rem;
+		padding: 3.75rem 1.25rem 3rem;
 	}
 
-	.research-title {
-		font-size: 1.75rem;
-	}
-
-	.abstract h2 {
-		font-size: 1.4rem;
+	.research-theme-toggle {
+		top: 0.6rem;
+		right: calc(max(1.25rem, 50% - var(--measure) / 2 - 0.25rem) - 0.65rem);
 	}
 
 	.research-content h2 {
-		font-size: 1.4rem;
+		margin-top: 2.9rem;
 	}
 
-	.research-content h3 {
-		font-size: 1.2rem;
+	.research-content :is(th, td) {
+		padding-block: 0.55rem;
 	}
 
-	.research-content h4 {
-		font-size: 1rem;
+	/* giving the longest text of a small table half the room */
+	.research-content .col-long {
+		width: 50%;
 	}
 
-	.research-content blockquote {
-		margin: 1rem 0.5rem;
-	}
-}
+	.research-content .research-table:has(> table > thead th:nth-child(4)) {
+		> table {
+			width: max-content;
+			min-width: 100%;
+		}
 
-@media print {
-	body {
-		font-size: 10pt;
+		:is(th, td) {
+			max-width: 15rem;
+		}
+
+		:is(th, td):first-child {
+			max-width: min(9rem, 36vw);
+		}
 	}
 
-	.research-footer {
+	/* letting code wrap at its spaces, so a long column gets the room */
+	.research-content
+		.research-table:not(:has(> table > thead th:nth-child(4)))
+		.code-short {
+		white-space: normal;
+	}
+
+	.research-figure-canvas:has(> svg),
+	.research-figure-canvas:has(> .wt) {
+		padding: 20px 16px 16px;
+		scrollbar-width: thin;
+	}
+
+	.research-content .wt-cards {
+		grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+		gap: 8px;
+	}
+
+	.research-content .wt-card {
+		padding: 12px;
+	}
+
+	.wt-answer {
+		font-size: 1.5rem;
+	}
+
+	.wt-excerpt-meta {
 		display: none;
 	}
 
-	a {
-		color: inherit;
-		text-decoration: none;
+	.research-content pre {
+		padding-left: 1rem;
+		padding-right: 1rem;
+		font-size: 0.78125rem;
+	}
+
+	.research-content pre[data-language]::before {
+		left: 1rem;
+	}
+}
+
+/* letting code of 21 to 30 characters break once the reader's text size makes
+   it wider than a phone's column */
+@media screen and (width < 20em) {
+	.research-content .code-medium {
+		white-space: normal;
+	}
+}
+
+/* the same in margin notes, which keep their width when the text grows. At the
+   default text size 1280px is 80em, so this never applies there */
+@media screen and (width >= 1280px) and (width < 80em) {
+	.research-content .sidenote .code-medium {
+		white-space: normal;
+	}
+}
+
+@media screen and (width <= 360px) {
+	.research-content table .code-short {
+		white-space: normal;
+	}
+}
+
+/* keeping the row labels in view while a table of 4 or more columns scrolls */
+@media screen {
+	.research-content
+		.research-table[role="region"]:has(> table > thead th:nth-child(4)) {
+		/* leaving the left shadow to the pinned cells */
+		background-size:
+			0 0,
+			2.5rem 100%,
+			0 0,
+			0.9rem 100%;
+
+		:is(th, td):first-child {
+			position: sticky;
+			left: 0;
+			z-index: 1;
+			background: linear-gradient(var(--bg) 0 0) 0 1px / 100% calc(100% - 3px)
+				no-repeat;
+		}
+
+		/* drawing the row lines once per row, under the pinned cells, whose own
+		   lines could land one pixel off from the rest */
+		:is(th, td) {
+			border-bottom-color: transparent;
+		}
+
+		tr {
+			background: linear-gradient(var(--rule) 0 0) bottom / 100% 1px no-repeat;
+		}
+
+		:is(thead tr, tbody tr:last-child) {
+			background-image: linear-gradient(var(--rule-strong) 0 0);
+		}
+
+		/* drawing the left scroll shadow beside the labels, only once scrolled */
+		@supports (animation-timeline: scroll()) {
+			:is(th, td):first-child::after {
+				content: "";
+				position: absolute;
+				top: 0;
+				bottom: -1px;
+				left: calc(100% + 1px);
+				width: 0.9rem;
+				background: linear-gradient(
+					to right,
+					var(--scroll-shadow),
+					transparent
+				);
+				pointer-events: none;
+				opacity: 0;
+				animation: scroll-shadow linear both;
+				animation-timeline: scroll(nearest inline);
+				animation-range: 0 1rem;
+			}
+		}
+	}
+}
+
+@keyframes scroll-shadow {
+	to {
+		opacity: 1;
+	}
+}
+
+/* Print */
+
+@media print {
+	:root {
+		--text: #000000;
+		--text-muted: #444444;
+		--text-soft: #666666;
+		--rule: #cccccc;
+		--rule-strong: #999999;
+		--bg: #ffffff;
+		--surface: #f5f5f5;
+		--code-bg: #f5f5f5;
+		--code-text: #222222;
+		--fig-ink: #000000;
+		--fig-muted: #555555;
+		--fig-faint: #888888;
+		--fig-grid: #dddddd;
+		--fig-accent: #8f351c;
+		--fig-accent-2: #1c4a66;
+		--fig-warn: #8c1d1d;
+		--note-text: #222222;
+		--scroll-shadow: transparent;
+	}
+
+	body {
+		font-size: 10.5pt;
+	}
+
+	.research {
+		max-width: none;
+		padding: 0;
+	}
+
+	.research-theme-toggle,
+	.research-toc,
+	.research-toc-menu,
+	.research-footer {
+		display: none !important;
+	}
+
+	.research-content .research-table {
+		overflow: visible;
+	}
+
+	.research-content .research-figure-canvas {
+		overflow: visible;
+		print-color-adjust: exact;
+		-webkit-print-color-adjust: exact;
+	}
+
+	.research-content :is(.research-figure, tr) {
+		break-inside: avoid;
+	}
+
+	.research-content :is(h2, h3, h4, thead) {
+		break-after: avoid;
+	}
+
+	.research-content .research-table + .research-caption {
+		break-before: avoid;
+	}
+
+	.research-content .research-figure figcaption {
+		max-width: none;
+	}
+
+	.research-figure-open {
+		display: none;
+	}
+
+	.sidenote {
+		display: block;
+		float: none;
+		width: auto;
+		height: auto;
+		opacity: 1;
+		margin: 0.4rem 0 0.6rem 1.2rem;
+		padding: 0.2rem 0 0.2rem 0.6rem;
+		border-left: 1px solid #999999;
+		background: transparent;
+		font-size: 8.5pt;
 	}
 
 	.research-content a::after {
 		content: " (" attr(href) ")";
 		font-size: 0.8em;
+	}
+
+	.research-content .research-table > table {
+		font-size: 8pt;
+	}
+
+	.research-content :is(th, td) {
+		padding-inline: 0.4rem;
+		overflow-wrap: break-word;
+	}
+
+	/* fitting tables with 9 or more columns on the page */
+	.research-content .research-table:has(th:nth-child(9)) :is(th, td) {
+		padding-inline: 0.2rem;
+	}
+
+	/* leaving out addresses that do not fit a cell or lead nowhere on paper */
+	.research-content :is(table a, a[href^="#"])::after {
+		content: none;
 	}
 }

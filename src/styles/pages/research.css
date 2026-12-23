@@ -1,3 +1,8 @@
+/* darkening the site-wide muted gray, which is only 2.7:1 here */
+.research-page {
+	--text-color-muted: var(--text-color-light);
+}
+
 .research-page h1 {
 	margin-bottom: 0.5em;
 }
@@ -31,35 +36,18 @@
 	margin: 0 0 0.5em 0;
 	padding: 0;
 	font-size: 1.25em;
-}
-
-.research-page .report-abstract {
-	color: var(--text-color-muted);
-	font-size: 0.95em;
-	font-weight: var(--font-weight-light);
-	line-height: 1.6;
-	margin: 0 0 0.75em 0;
-	/* for truncating long abstracts */
-	display: -webkit-box;
-	-webkit-line-clamp: 3;
-	-webkit-box-orient: vertical;
-	overflow: hidden;
+	text-wrap: pretty;
 }
 
 .research-page .report-meta {
 	display: flex;
 	align-items: center;
 	gap: 0.75em;
-	color: var(--text-muted);
-}
-
-.research-page .report-updated {
-	font-size: 0.9em;
-	font-style: italic;
+	color: var(--text-color-muted);
 }
 
 .no-reports {
-	color: var(--text-muted);
+	color: var(--text-color-muted);
 	font-style: italic;
 }
 

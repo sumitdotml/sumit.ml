@@ -72,6 +72,7 @@ const research = defineCollection({
 			description: z.string().optional(),
 			image: image().optional(),
 			draft: z.boolean().optional().default(false),
+			showToc: z.boolean().optional().default(true),
 		}),
 });
 

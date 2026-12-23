@@ -5,7 +5,11 @@ import Header from "../../components/Header.astro";
 import Footer from "../../components/Footer.astro";
 import ViewCounter from "../../components/ViewCounter.astro";
 import DateMeta from "../../components/DateMeta.astro";
-import { RESEARCH_BASE_PAGE_DESCRIPTION, SITE_TITLE, WORKER_URL } from "../../consts";
+import {
+	RESEARCH_BASE_PAGE_DESCRIPTION,
+	SITE_TITLE,
+	WORKER_URL,
+} from "../../consts";
 import "../../styles/pages/research.css";
 
 const research = (await getCollection("research"))
@@ -32,19 +36,21 @@ const research = (await getCollection("research"))
 							<a href={`/research/${item.id}/`}>
 								<h2 class="report-title">{item.data.title}</h2>
 							</a>
-							{item.data.subtitle && (
-									<p class="report-abstract">{item.data.subtitle}</p>
-								)}
 							<div class="report-meta">
 								{(() => {
-									const latestDate = item.data.revisions && item.data.revisions.length > 0
-										? item.data.revisions.sort((a, b) => b.date.valueOf() - a.date.valueOf())[0].date
-										: item.data.date;
-									return (
-										<DateMeta date={latestDate} as="span" />
-									);
+									const latestDate =
+										item.data.revisions && item.data.revisions.length > 0
+											? item.data.revisions.sort(
+													(a, b) => b.date.valueOf() - a.date.valueOf(),
+												)[0].date
+											: item.data.date;
+									return <DateMeta date={latestDate} as="span" />;
 								})()}
-								<ViewCounter slug={`research/${item.id}`} workerUrl={WORKER_URL} readOnly={true} />
+								<ViewCounter
+									slug={`research/${item.id}`}
+									workerUrl={WORKER_URL}
+									readOnly={true}
+								/>
 							</div>
 						</li>
 					))

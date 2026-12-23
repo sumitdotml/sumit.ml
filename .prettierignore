@@ -6,3 +6,6 @@ dist
 /.claude/
 /.vscode/
 .venv
+
+# Prettier splits the inline citation spans and adds a stray space before punctuation.
+src/components/research/Cite.astro

@@ -1,0 +1,62 @@
+---
+interface Props {
+	id?: string;
+	number: number | string;
+	caption: string;
+	wide?: boolean;
+	medium?: boolean; // a wide figure capped at 864px
+	invertDark?: boolean; // a chart image on light paper, inverted in dark mode
+	fit?: boolean; // the content fits a phone by itself, so it never scrolls
+}
+
+const {
+	id,
+	number,
+	caption,
+	wide = false,
+	medium = false,
+	invertDark = false,
+	fit = false,
+} = Astro.props;
+
+// linking image figures to their own file, since small chart text needs zooming
+const content = (await Astro.slots.render("default")) ?? "";
+const imageSrc = content
+	.match(/<img(?:[^>"]|"[^"]*")*?\ssrc="([^"]+)"/)?.[1]
+	.replaceAll("&#38;", "&")
+	.replaceAll("&amp;", "&");
+---
+
+<figure
+	id={id}
+	class:list={[
+		"research-figure",
+		{
+			"research-figure-wide": wide || medium,
+			"research-figure-medium": medium,
+			"research-figure-invert": invertDark,
+			"research-figure-fit": fit,
+		},
+	]}
+>
+	<div class="research-figure-canvas">
+		<Fragment set:html={content} />
+	</div>
+	<figcaption>
+		<strong>Figure {number}.</strong>
+		{caption}
+		{
+			imageSrc && (
+				<a
+					class="research-figure-open"
+					href={imageSrc}
+					target="_blank"
+					rel="noopener"
+					aria-label={`Open image of Figure ${number}`}
+				>
+					Open image
+				</a>
+			)
+		}
+	</figcaption>
+</figure>
