@@ -20,6 +20,7 @@ draft: false
 
 import Cite from "../../components/research/Cite.astro";
 import Ref from "../../components/research/Ref.astro";
+import Sidenote from "../../components/research/Sidenote.astro";
 
 ## TL;DR
 
@@ -36,7 +37,7 @@ This experiment fine-tuned `Qwen3-8B` <Cite id="qwen3" authors="Yang et al." yea
 
 ## 1. Motivation
 
-LoRA adapts a frozen model by training low-rank updates rather than updating the full parameter set. The method is often treated as a single straightforward switch: you choose a rank, then a learning rate, and then decide which modules receive adapters. I did this study to isolate the last choice under one narrow setup.
+LoRA adapts a frozen model by training low-rank updates rather than updating the full parameter set.<Sidenote id="lora-rank">**Low-rank update:** instead of learning a full change to a `d × k` weight matrix, LoRA learns two thin matrices, `B` (`d × r`) and `A` (`r × k`), and adds their product `BA` to the frozen weight. The rank `r` caps how many independent directions the change can use, so `r = 8` trains far fewer numbers than the full matrix holds.</Sidenote> The method is often treated as a single straightforward switch: you choose a rank, then a learning rate, and then decide which modules receive adapters. I did this study to isolate the last choice under one narrow setup.
 
 This study was also motivated by Thinking Machines Lab's _LoRA Without Regret_ <Cite id="lora-without-regret" authors="Schulman and Thinking Machines Lab" year={2025} />, especially its discussion of where LoRA is applied and when broader adaptation may be worth the extra capacity.
 
@@ -93,7 +94,7 @@ The GSM8K overlap check used the `openai/gsm8k` `main` test split and compared t
 
 ### 3.5 GSM8K evaluation contract
 
-GSM8K evaluation used the `1,319`-example test split. Decoding was greedy with temperature `0`, `max_new_tokens=512`, no fallback answer extractor, and exact match after boxed-answer extraction and normalization. If a model did not emit a parseable boxed answer, the example was scored incorrect.
+GSM8K evaluation used the `1,319`-example test split. Decoding was greedy with temperature `0`,<Sidenote id="greedy">**Greedy decoding:** at every step the model emits its single most likely next token instead of sampling one. Re-running the same adapter on the same prompt gives the same answer, apart from rare numerical differences on GPUs.</Sidenote> `max_new_tokens=512`, no fallback answer extractor, and exact match after boxed-answer extraction and normalization. If a model did not emit a parseable boxed answer, the example was scored incorrect.
 
 ## 4. Training Setup
 
@@ -109,7 +110,7 @@ Both LoRA conditions used Tinker with rank `r=8`, `train_unembed=false`, and pea
 
 ### 4.3 LR selection
 
-The small LR-selection run used seed `7`, `512` train rows, `128` validation rows, and the grid `1e-4`, `3e-4`, `1e-3`. Both conditions selected `3e-4` by minimum validation mean negative log-likelihood (NLL). Seed `7` was reserved for selection work so the main comparison seeds could be `0`, `1`, and `2`.
+The small LR-selection run used seed `7`, `512` train rows, `128` validation rows, and the grid `1e-4`, `3e-4`, `1e-3`. Both conditions selected `3e-4` by minimum validation mean negative log-likelihood (NLL).<Sidenote id="nll">**Negative log-likelihood (NLL):** the average of `−log p` over the answer tokens the model is trained to reproduce. Lower means the model puts more probability on the reference solution text. It measures how well the model fits that text, not whether its own final answer would be correct.</Sidenote> Seed `7` was reserved for selection work so the main comparison seeds could be `0`, `1`, and `2`.
 
 ### 4.4 Main run schedule
 
@@ -136,19 +137,19 @@ Selected training checkpoints were written under Tinker's training namespace as 
 
 ## 5. Results
 
-**Figure 1. Primary GSM8K comparison.**
-
 | condition      | target_modules                                                | adapter_size_mb | seeds | mean_accuracy | min_accuracy | max_accuracy | delta_vs_baseline_pp | extraction_failures | eval_tokens |
 | -------------- | ------------------------------------------------------------- | --------------: | ----: | ------------: | -----------: | -----------: | -------------------: | ------------------: | ----------: |
 | baseline       | n/a                                                           |             n/a |     1 |        0.8453 |       0.8453 |       0.8453 |               +0.000 |                  31 |      505694 |
 | attention_only | q_proj, k_proj, v_proj, o_proj                                |            29.4 |     3 |        0.9055 |       0.9045 |       0.9067 |               +6.015 |                  13 |     1077382 |
 | all_layer      | q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj |            83.5 |     3 |        0.9009 |       0.8992 |       0.9022 |               +5.560 |                  17 |     1069860 |
 
+_Table 1. Primary GSM8K comparison._
+
 The untouched baseline scored `1115/1319`, or `0.8453373768006065`. Attention-only LoRA scored `1193/1319`, `1196/1319`, and `1194/1319` across seeds `0`, `1`, and `2` respectively. Meanwhile, all-layer LoRA scored `1186/1319`, `1190/1319`, and `1189/1319` across the respective seeds.
 
 ![GSM8K accuracy by condition for the untouched baseline, attention-only LoRA, and all-layer LoRA.](../../assets/research/lora-and-friends/fig_03_gsm8k_accuracy_chart.png)
 
-_Figure 2. GSM8K accuracy by condition on the 1,319-example test set. The large markers show condition means; small markers show individual seeds. No statistical confidence interval is shown._
+_Figure 1. GSM8K accuracy by condition on the 1,319-example test set. The large markers show condition means; small markers show individual seeds. No statistical confidence interval is shown._
 
 The attention-only range, `0.9045` to `0.9067`, sits above the all-layer range, `0.8992` to `0.9022`, in this retained run set. This non-overlap is descriptive evidence and does not remove the `N=3` limitation or the frozen inconclusive-band rule.
 
@@ -158,7 +159,7 @@ Validation NLL and GSM8K accuracy did not measure the same thing; validation NLL
 
 ![Validation negative log-likelihood over training for both LoRA conditions.](../../assets/research/lora-and-friends/fig_05_validation_nll_diagnostic.png)
 
-_Figure 3. Validation negative log-likelihood (NLL) over training. Both conditions selected step `3169`; attention-only had mean validation NLL `0.336295` at that step, and all-layer had `0.336339`._
+_Figure 2. Validation negative log-likelihood (NLL) over training. Both conditions selected step `3169`; attention-only had mean validation NLL `0.336295` at that step, and all-layer had `0.336339`._
 
 All six main runs selected the step-`3169` checkpoint under the lowest-mean-validation-NLL rule. Step `3169` is the end of the first epoch under the frozen schedule. The per-seed selected NLLs were `0.336164`, `0.336212`, and `0.336510` for `attention_only` seeds `0`, `1`, and `2`, and `0.336119`, `0.336556`, and `0.336341` for `all_layer` seeds `0`, `1`, and `2`.
 
@@ -166,25 +167,25 @@ After step `3169`, attention-only validation NLL stayed close to its minimum, wh
 
 ![Learning-rate selection validation NLL across the small LR grid.](../../assets/research/lora-and-friends/fig_06_lr_selection.png)
 
-_Figure 4. LR-selection validation NLL on the small slice. Both conditions selected `3e-4`; attention-only was flatter between `3e-4` and `1e-3`, while all-layer rose more at `1e-3`._
+_Figure 3. LR-selection validation NLL on the small slice. Both conditions selected `3e-4`; attention-only was flatter between `3e-4` and `1e-3`, while all-layer rose more at `1e-3`._
 
 The LR-selection sweep that was conducted before the main training run also hinted that the higher-capacity adapter was more sensitive to LR in this small slice. Attention-only moved from `0.3632619345728878` at `3e-4` to `0.3644437038722405` at `1e-3`. All-layer moved from `0.3559855057286731` at `3e-4` to `0.37397296784836664` at `1e-3`.
 
 ![Per-seed prediction disagreement counts between attention-only and all-layer LoRA.](../../assets/research/lora-and-friends/fig_04_paired_seed_slope.png)
 
-_Figure 5. Per-seed disagreement on GSM8K. Each panel counts examples where attention-only is correct and all-layer is wrong, and the reverse._
+_Figure 4. Per-seed disagreement on GSM8K. Each panel counts examples where attention-only is correct and all-layer is wrong, and the reverse._
 
 The disagreement view shows that the mean gap did not come from one seed alone. Attention-only won more one-sided disagreements in each paired seed: `+7`, `+6`, and `+5` examples for seeds `0`, `1`, and `2`.
 
 ## 7. Cost And Operational Notes
-
-**Figure 6. Token and adapter-size accounting.**
 
 | condition      | adapter_size_mb | train_tokens_per_run | validation_tokens_per_run | eval_tokens_per_run | mean_accuracy | extraction_failures |
 | -------------- | --------------: | -------------------: | ------------------------: | ------------------: | ------------: | ------------------: |
 | baseline       |             n/a |                  n/a |                       n/a |             505,694 |        0.8453 |                  31 |
 | attention_only |            29.4 |           17,227,430 |                 6,556,081 |             359,127 |        0.9055 |                  13 |
 | all_layer      |            83.5 |           17,227,430 |                 6,556,081 |             356,620 |        0.9009 |                  17 |
+
+_Table 2. Token and adapter-size accounting._
 
 The training-side token counts were identical across conditions because the dataset and schedule were fixed. The `adapter_size_mb` values are retained rounded reporting values. On the HuggingFace model repo main branch, the attention-only `adapter_model.safetensors` files are `30,709,160` bytes each, and the all-layer files are `87,360,552` bytes each.
 
@@ -315,7 +316,7 @@ The lowest-index seed-2 all-layer example asks for Brandon's iPhone age given Su
 
 ![Wall-clock seconds per optimizer step for three Tinker request shapes.](../../assets/research/lora-and-friends/fig_08_throughput_probe.png)
 
-_Figure 7. Throughput probe for attention-only LoRA at effective batch size `8`. Pipelined batching reduced mean step time from `20.2` seconds to `2.4` seconds in the retained probe._
+_Figure 5. Throughput probe for attention-only LoRA at effective batch size `8`. Pipelined batching reduced mean step time from `20.2` seconds to `2.4` seconds in the retained probe._
 
 The retained probe measured `20.22187466151081` seconds per optimizer step for sequential single-datum calls, `5.201307859155349` seconds for batched datums, and `2.4104866901249693` seconds for batched pipelined datums.
 
