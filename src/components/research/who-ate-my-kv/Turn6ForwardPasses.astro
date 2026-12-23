@@ -1,0 +1,335 @@
+---
+// drawing the same figure at 3 widths, so text keeps its size on every screen
+const PASS_TOKENS = 2048;
+const PASSES = [1, 2, 3, 4, 5, 6];
+
+const roomy = {
+	name: "Roomy ON",
+	note: ["1,600 uncached tokens,", "fits in 1 forward pass"],
+	uncached: [400, 400, 400, 400],
+	queueWait: ["0.01", "0.01", "0.01", "0.02"],
+	serverTtft: ["25.90", "21.61", "21.61", "21.61"],
+};
+const tight = {
+	name: "Tight ON",
+	note: ["11,344 uncached tokens,", "at least 6 forward passes"],
+	uncached: [2272, 2608, 3024, 3440],
+	queueWait: ["0.02", "0.03", "14.15", "35.20"],
+	serverTtft: ["54.33", "58.59", "69.38", "87.92"],
+};
+
+const layouts = [
+	{ size: "wide", width: 1056, tableGap: 64, stacked: false },
+	{ size: "medium", width: 640, tableGap: 40, stacked: false },
+	{ size: "narrow", width: 326, tableGap: 0, stacked: true },
+];
+
+const CELL_HEIGHT = 72;
+const BLOCK_HEIGHT = 48;
+const TABLE_HEIGHT = 112;
+const LABEL_WIDTH = 72;
+
+const drawings = layouts.map(({ size, width, tableGap, stacked }) => {
+	const cellWidth = width / PASSES.length;
+	const legendBottom = stacked ? 72 : 48;
+	// making room on phones for a wrapped note and a "forward pass" line
+	const extraLines = stacked ? 40 : 0;
+	const rows = [
+		{ ...roomy, y: legendBottom + 40 },
+		{ ...tight, y: legendBottom + 240 + extraLines },
+	].map((row) => {
+		let start = 0;
+		const blocks = row.uncached.map((tokens, i) => {
+			const x = (start / PASS_TOKENS) * cellWidth;
+			start += tokens;
+			return {
+				chat: `Chat ${i + 1}`,
+				tokens,
+				x,
+				width: (tokens / PASS_TOKENS) * cellWidth,
+			};
+		});
+		return { ...row, blocks };
+	});
+
+	const tablesTop = legendBottom + 424 + 2 * extraLines;
+	const tableWidth = stacked ? width : (width - tableGap) / 2;
+	const columnWidth = (tableWidth - LABEL_WIDTH) / 4;
+	const tables = [
+		{
+			title: "Queue wait (ms)",
+			key: "queueWait" as const,
+			x: 0,
+			y: tablesTop,
+		},
+		{
+			title: "Server TTFT (ms)",
+			key: "serverTtft" as const,
+			x: stacked ? 0 : tableWidth + tableGap,
+			y: stacked ? tablesTop + TABLE_HEIGHT + 32 : tablesTop,
+		},
+	];
+	const footerTop = tables[1].y + TABLE_HEIGHT + 32;
+	return {
+		size,
+		width,
+		stacked,
+		cellWidth,
+		extraLines,
+		rows,
+		tables,
+		tableWidth,
+		columnWidth,
+		footerTop,
+		height: footerTop + (stacked ? 60 : 40),
+	};
+});
+---
+
+{
+	drawings.map((d) => (
+		<svg
+			class:list={["forward-passes", `forward-passes-${d.size}`]}
+			viewBox={`0 0 ${d.width} ${d.height}`}
+			role="img"
+			aria-labelledby={`forward-passes-${d.size}-title forward-passes-${d.size}-desc`}
+		>
+			<title id={`forward-passes-${d.size}-title`}>
+				Uncached tokens of 4 chats at Turn 6, measured against forward passes
+			</title>
+			<desc id={`forward-passes-${d.size}-desc`}>
+				Schematic for Turn 6, Chats 1 to 4, Run 1. One forward pass holds at
+				most 2,048 tokens. On Roomy ON each chat has 400 uncached tokens, 1,600
+				in total, which fits in 1 forward pass. On Tight ON the chats have
+				2,272, 2,608, 3,024 and 3,440 uncached tokens, 11,344 in total, which
+				needs at least 6 forward passes. Queue wait for Chats 1 to 4 is 0.01,
+				0.01, 0.01 and 0.02 ms on Roomy ON, and 0.02, 0.03, 14.15 and 35.20 ms
+				on Tight ON. Server TTFT is 25.90, 21.61, 21.61 and 21.61 ms on Roomy
+				ON, and 54.33, 58.59, 69.38 and 87.92 ms on Tight ON. Token counts and
+				times are measured. Token placement inside the passes is illustrative.
+			</desc>
+
+			<text class="heading" y="14">
+				Turn 6, Chats 1 to 4, Run 1
+			</text>
+			<rect class="cell" x="1" y="33" width="24" height="14" />
+			<text class="muted" x="34" y="45">
+				1 forward pass, at most 2,048 tokens
+			</text>
+			<rect
+				class="block"
+				x={d.stacked ? 1 : 305}
+				y={d.stacked ? 57 : 33}
+				width="24"
+				height="14"
+			/>
+			<text class="muted" x={d.stacked ? 34 : 338} y={d.stacked ? 69 : 45}>
+				uncached tokens
+			</text>
+
+			{d.rows.map((row) => (
+				<g transform={`translate(0 ${row.y})`}>
+					<text class="heading" y="14">
+						{row.name}
+					</text>
+					{d.stacked ? (
+						<>
+							<text y="36">{row.note[0]}</text>
+							<text y="56">{row.note[1]}</text>
+							<text class="muted" y="84">
+								forward pass
+							</text>
+						</>
+					) : (
+						<text y="36">{row.note.join(" ")}</text>
+					)}
+					<g transform={`translate(0 ${d.extraLines})`}>
+						{PASSES.map((pass, i) => (
+							<>
+								<text
+									class="muted"
+									x={(i + 0.5) * d.cellWidth}
+									y="64"
+									text-anchor="middle"
+								>
+									{i === 0 && !d.stacked ? `forward pass ${pass}` : pass}
+								</text>
+								<rect
+									class="cell"
+									x={i * d.cellWidth}
+									y="72"
+									width={d.cellWidth}
+									height={CELL_HEIGHT}
+								/>
+							</>
+						))}
+						{row.blocks.map((block) => (
+							<>
+								<rect
+									class="block"
+									x={block.x}
+									y={72 + (CELL_HEIGHT - BLOCK_HEIGHT) / 2}
+									width={block.width}
+									height={BLOCK_HEIGHT}
+								/>
+								{row.name === tight.name && (
+									<text text-anchor="middle">
+										<tspan x={block.x + block.width / 2} y="104">
+											{block.chat}
+										</tspan>
+										<tspan x={block.x + block.width / 2} y="122">
+											{block.tokens.toLocaleString("en-US")}
+										</tspan>
+									</text>
+								)}
+							</>
+						))}
+						{row.name === roomy.name && (
+							<text class="muted" y="164">
+								Chats 1 to 4, 400 each
+							</text>
+						)}
+					</g>
+				</g>
+			))}
+
+			{d.tables.map((table) => (
+				<g transform={`translate(${table.x} ${table.y})`}>
+					<text class="heading" y="14">
+						{table.title}
+					</text>
+					{[1, 2, 3, 4].map((chat) => (
+						<text
+							class="muted"
+							x={LABEL_WIDTH + chat * d.columnWidth}
+							y="42"
+							text-anchor="end"
+						>
+							Chat {chat}
+						</text>
+					))}
+					<line class="rule" x2={d.tableWidth} y1="54" y2="54" />
+					{[roomy, tight].map((row, i) => (
+						<>
+							<text y={78 + i * 28}>{row.name}</text>
+							{row[table.key].map((value, chat) => (
+								<text
+									class:list={{
+										strong:
+											table.key === "queueWait" && row === tight && chat >= 2,
+									}}
+									x={LABEL_WIDTH + (chat + 1) * d.columnWidth}
+									y={78 + i * 28}
+									text-anchor="end"
+								>
+									{value}
+								</text>
+							))}
+						</>
+					))}
+				</g>
+			))}
+
+			{(d.stacked
+				? [
+						" Token counts and times",
+						"are measured. Token placement inside",
+						"the passes is illustrative.",
+					]
+				: [
+						" Token counts and times are measured.",
+						"Token placement inside the passes is illustrative.",
+					]
+			).map((line, i) => (
+				<text class="muted" y={d.footerTop + 14 + i * 20}>
+					{i === 0 && <tspan class="strong">Schematic.</tspan>}
+					{line}
+				</text>
+			))}
+		</svg>
+	))
+}
+
+<style is:global>
+	.forward-passes {
+		margin-inline: auto;
+		font-size: 14px;
+	}
+
+	.forward-passes text {
+		fill: var(--fig-ink);
+	}
+
+	.forward-passes .muted {
+		fill: var(--fig-muted);
+	}
+
+	.forward-passes .heading {
+		font-size: 16px;
+		font-weight: 600;
+	}
+
+	.forward-passes .strong {
+		font-weight: 600;
+		fill: var(--fig-ink);
+	}
+
+	.forward-passes .cell {
+		fill: var(--fig-node);
+		stroke: var(--fig-faint);
+	}
+
+	.forward-passes .block {
+		fill: var(--fig-accent-soft);
+		stroke: var(--fig-ink);
+		stroke-width: 1.5;
+	}
+
+	.forward-passes .rule {
+		stroke: var(--fig-grid);
+	}
+
+	.forward-passes-medium {
+		max-width: 660px;
+	}
+
+	.forward-passes-narrow {
+		max-width: 420px;
+		font-size: 13px;
+	}
+
+	/* raising the type on small phones, where the whole drawing is scaled down */
+	@media (width < 380px) {
+		.forward-passes-narrow {
+			font-size: 14px;
+		}
+	}
+
+	@media (width < 356px) {
+		.forward-passes-narrow {
+			font-size: 16px;
+		}
+
+		.forward-passes-narrow .heading {
+			font-size: 18px;
+		}
+	}
+
+	@media (width < 1040px) {
+		.forward-passes.forward-passes-wide {
+			display: none;
+		}
+	}
+
+	@media (width < 640px) or (width >= 1040px) {
+		.forward-passes.forward-passes-medium {
+			display: none;
+		}
+	}
+
+	@media (width >= 640px) {
+		.forward-passes.forward-passes-narrow {
+			display: none;
+		}
+	}
+</style>

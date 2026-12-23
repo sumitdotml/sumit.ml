@@ -1,0 +1,260 @@
+---
+title: "Who Ate My KV? Measuring When vLLM Prefix Caching Stops Helping"
+subtitle: "I measured when automatic prefix caching in production vLLM stops helping as 16 independent, growing multi-turn chats compete for a fixed KV-cache pool."
+image: "../../assets/research/who-ate-my-kv/01_eviction_heatmap_and_curve.png"
+date: 2026-12-23
+authors:
+  - name: "sumitdotml"
+    email: "sumit@sumit.ml"
+    affiliation: "Independent"
+codeUrl: "https://github.com/sumitdotml/who-ate-my-kv"
+keywords:
+  - "vLLM"
+  - "prefix caching"
+  - "KV cache"
+  - "LRU eviction"
+  - "TTFT"
+draft: false
+---
+
+import { Image } from "astro:assets";
+import FigureFrame from "../../components/research/FigureFrame.astro";
+import Sidenote from "../../components/research/Sidenote.astro";
+import Turn6ForwardPasses from "../../components/research/who-ate-my-kv/Turn6ForwardPasses.astro";
+import figEviction from "../../assets/research/who-ate-my-kv/01_eviction_heatmap_and_curve.png";
+import figTtft from "../../assets/research/who-ate-my-kv/02_ttft_breakdown_tight_vs_roomy.png";
+
+## TL;DR
+
+The setup that was used was `Qwen/Qwen3-0.6B` in BF16 (pinned Hugging Face commit `c1899de289a04d12100db370d81485cdf75e47ca`). The vLLM version was `0.34.0`. The PyTorch version was `2.14.0+cu130`, meaning CUDA version `13.0`. I used the Transformers library version pinned at `5.22.2`. And I used 1 `NVIDIA A100-SXM4-40GB` (`40,960 MiB`) GPU from Modal, just 1 of it.
+
+As for the workload, I designed 16 independent chats with a total of 10 turns. At Turn 1 there are `2,048` prompt tokens, and each turn grows by `512` tokens, resulting in `6,656` tokens during Turn 10. Every generated reply is `128` tokens, and new prompt tokens from Turn 2 onward are `384` exact prompt tokens. At any instant there are at most 4 chats in flight concurrently (`max_in_flight=4`), and the chats return in round-robin order.
+
+I ran this across 2 different settings. The first was the Roomy pool, where I set `14.0 GiB` as the KV memory (`131,072` KV token slots),<Sidenote id="kv-slot">**KV token slot:** the memory for 1 token's keys and values across all layers. Here that is 2 x 28 layers x 8 KV heads x 128 dims x 2 bytes (BF16) = 114,688 bytes, so `7.0 GiB` holds exactly `65,536` slots. vLLM sets aside 1 block of `16` as an empty placeholder, which leaves `65,520` usable.</Sidenote> versus the Tight pool, which had `7.0 GiB` of KV memory allocated (`65,536` KV token slots, and out of that `65,520` were usable). Out of these 2 conditions, for the Roomy pool, all reusable KV prefix stayed cached all the way through Turn 10 (`6,256 / 6,256` reusable tokens out of the `6,656`-token Turn 10 prompt), where the Turn 10 median server TTFT<Sidenote id="ttft">**TTFT (time to first token):** how long a request takes before its 1st output token comes back. Server TTFT is vLLM's own timer and starts when the request is scheduled. Client TTFT is measured from the moment the request is sent until the 1st non-empty text chunk arrives.</Sidenote> was `4.96x` faster than when the cache was off (`26.50 ms` vs `131.40 ms`; Turn 5 was `3.68x`, `20.12 ms` vs `73.98 ms`). For the Tight pool, evictions started three-quarters of the way through Round 5 (during Chat 13 of 16) and ended up dropping to `0%` reuse from Round 6 Chat 6 all the way through Turn 10 (`131.32 ms` Cache ON vs `131.38 ms` Cache OFF; max queue wait `192.78 ms`).
+
+And lastly, preemptions stayed at `0` across all 13 fresh server restarts. 13 as in 6 from the Roomy pool and 6 from the Tight pool, and I also ran 1 more run where I purposely did a forced miss by changing token `0` for each chat from Turn 2 onward.
+
+### Shorthand
+
+| Term | Meaning |
+| --- | --- |
+| `Roomy` / `Tight` | `14.0 GiB` (`131,072` slots) vs `7.0 GiB` (`65,536` slots) KV pool |
+| `ON` / `OFF` | Prefix caching on vs off (e.g., `Tight ON`, `Roomy OFF`) |
+| `Round` / `Turn` | 1 conversation turn across all 16 chats (10 total) |
+| `Forward pass` | 1 GPU pass of the model (capped at `2,048` tokens) |
+| `Server TTFT` / `Queue wait` | Time from CPU scheduling to 1st token vs time waiting in the CPU queue before scheduling |
+
+---
+
+## 1. Background
+
+This was mainly to teach myself how inference works at a fundamental level, and since I did not really have access to multi-node inference tools and tons of H100 GPUs, I had to start off with the help of just 1 single GPU.
+
+So what I decided was that I would simulate multi-turn chats within a single GPU and see what happens when these 16 chats that continuously grow at each turn end up sharing 1 fixed pool of KV-cache memory. I wanted to see how their combined history ends up outgrowing the actual pool of memory, how the eviction of the memory happens and in what order, how KV vectors get recomputed, what happens at each step, and so on.
+
+Basically, multi-turn chats and coding agents do resend the entire conversation history on every turn, and prefix caching tries to save time by reusing KV vectors sitting in the GPU memory pool. That is where this problem that I purposely tried to create occurs, so I can probe around and understand how things actually work and change.
+
+For this, I had 3 specific questions I wrote down in [docs/protocol.md](https://github.com/sumitdotml/who-ate-my-kv/blob/main/docs/protocol.md) before I actually ran the test, to check whether my predictions would come true or not:
+
+1. Whether I would be able to predict which round evictions would start from vLLM's KV slot count.
+2. When the overflow actually starts happening in the KV-cache pool, does cache reuse gradually start fading or completely fall off a cliff?
+3. When cache reuse drops, how much of the slowdown that ends up occurring is due to recomputing the KV vectors of the tokens and how much is actually waiting in line for the GPU (queue wait)?
+
+---
+
+## 2. One concrete example (Chat 4 on Turn 6)
+
+For this, I think starting with 1 single request would be more straightforward. So, I chose `session_04` (Chat 4) on Turn 6 for this where the prompt tokens are `4,608`. In this one, the new user prompt for this particular chat is only `384` tokens, and we add `16` tokens from the previous turn that were not actually cached because of how vLLM works,<Sidenote id="full-blocks">**Full blocks only:** vLLM caches only full blocks of `16` tokens. The last token of a reply is sampled but never fed back through the model, so the final block ends 1 token short and is dropped when the turn finishes.</Sidenote> and all the rest are cached KV vectors of the previous tokens. So basically `4,208` tokens have already been computed in earlier turns and saved in the KV-cache pool. This is shown in detail from Run 1 of [results.jsonl](https://github.com/sumitdotml/who-ate-my-kv/blob/main/results/multi_chat_a100_40gb_r3/results.jsonl).
+
+| Setup                                        | Cached tokens kept               | Server TTFT | Queue wait | Client TTFT | Raw row                                                         |
+| -------------------------------------------- | -------------------------------- | ----------- | ---------- | ----------- | --------------------------------------------------------------- |
+| Roomy `14.0 GiB`, Cache ON (`131,072` slots) | 4,208 / 4,208 (100%)             | 21.61 ms    | 0.02 ms    | 50.30 ms    | [L1044](https://github.com/sumitdotml/who-ate-my-kv/blob/main/results/multi_chat_a100_40gb_r3/results.jsonl#L1044) |
+| Tight `7.0 GiB`, Cache ON (`65,536` slots)   | 1,168 / 4,208 (28%, 72% evicted) | 87.92 ms    | 35.20 ms   | 158.09 ms   | [L84](https://github.com/sumitdotml/who-ate-my-kv/blob/main/results/multi_chat_a100_40gb_r3/results.jsonl#L84)     |
+| Tight `7.0 GiB`, Cache OFF (`65,536` slots)  | 0 / 4,208 (0%)                   | 96.24 ms    | 91.33 ms   | 217.82 ms   | [L244](https://github.com/sumitdotml/who-ate-my-kv/blob/main/results/multi_chat_a100_40gb_r3/results.jsonl#L244)   |
+
+Here, we can clearly see that Chat 4 waited quite a while. This is mostly because Chats 1 to 4 launch together at the start of the round, so Chat 4 sits at the end of that first 4-chat group based on the settings I set, and as a result its queue wait (`35.20 ms` Tight ON, `91.33 ms` Tight OFF) is much higher than the Round 6 median across all 16 chats (`0.01 ms` Roomy ON, `14.09 ms` Tight ON, `12.15 ms` Tight OFF across `48` requests).
+
+One thing to note here, which also kind of confused me at the start, is the `93.21 ms` number on Round 6 max during Tight ON. This maximum is on Chat 8 later in the round, as a result of Chats 6 to 8 hitting `0` cached tokens (`18,144` combined uncached tokens across Chats 5 to 8). Even though Chat 4 is at the back of the first 4-chat group, it still had `28%` cached (`11,344` combined uncached tokens across Chats 1 to 4), and that is why its queue wait was `35.20 ms`, much lower because cached tokens still existed. And on Tight OFF, Chat 4 (`91.33 ms` in Run 1) is already pretty much the same as the Round 6 maximum across all 3 runs (`92.48 ms` in Run 2, also Chat 4) because no tokens are cached at all.
+
+Total new tokens that Chats 1 to 4 had to compute together at the start of Turn 6:
+
+- Roomy ON: `4 x 400 = 1,600` tokens
+- Tight ON: `2,272 + 2,608 + 3,024 + 3,440 = 11,344` tokens
+- Tight OFF: `4 x 4,608 = 18,432` tokens
+
+---
+
+## 3. How I set up the test and what I expected
+
+For the server (`vllm serve`), I pinned these CLI flags:
+
+- `--block-size 16` overrides vLLM `0.34.0`'s default block size of `64` ([`vllm/config/cache.py:185`](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/config/cache.py#L185)) so evictions and cache matches happen at fine 16-token granularity.
+- `--max-model-len 16384` sits comfortably above our longest Turn 10 sequence (`6,656` prompt + `128` output = `6,784` tokens) and gives clean power-of-2 concurrency math (`65,536 / 16,384 = 4.00x`, `131,072 / 16,384 = 8.00x`).
+- `--enable-per-request-metrics` and `--enable-prompt-tokens-details` tell vLLM to attach per-request `queue_time_ms` and `time_to_first_token_ms` to the final SSE chunk (since global `/metrics` mixes concurrent requests) and return `cached_tokens` on every response.
+- `--kv-cache-memory-bytes` was set explicitly to `7,516,192,768` (`7.0 GiB`) for Tight and `15,032,385,536` (`14.0 GiB`) for Roomy. On a 40 GB A100, leaving this at default would reserve most of the card and easily hold all 16 chats without ever evicting.
+
+And inside each `/v1/completions` request JSON body ([`scripts/run_multi_chat.py:198-201`](https://github.com/sumitdotml/who-ate-my-kv/blob/main/scripts/run_multi_chat.py#L198-L201)), I set:
+
+- `temperature=0.0` for greedy decoding so outputs stay as repeatable as GPU math allows across Cache ON and Cache OFF.
+- `ignore_eos=True` because we do not want the model output to stop by chance before `128` tokens. We want it to keep producing so that the only way the output stops is because the `128`-token maximum length gets hit every time, with no end-of-sequence token stopping the reply early.
+- `return_token_ids=True` so vLLM returns the exact output token IDs and my Python script can append raw IDs instead of re-tokenizing text (which can shift token boundaries and break prefix matches).
+
+For concurrency, my Python script uses `asyncio.Semaphore(4)` ([`scripts/run_multi_chat.py:334`](https://github.com/sumitdotml/who-ate-my-kv/blob/main/scripts/run_multi_chat.py#L334)). Only Chats 1 to 4 launch together at once; after that, each later chat starts as soon as 1 of the 4 in-flight chats finishes.
+
+As for the runs, I ran 3 repeats each for both Tight and Roomy (`6` fresh server restarts per pool). I did not know about this before, but I realized alternating between Cache ON and Cache OFF is pretty important because it reduces order bias from thermal drift, GPU clock warm-up, or OS page-cache effects. So I alternated Cache ON and Cache OFF (`ON/OFF`, `OFF/ON`, `ON/OFF`), and also added 1 forced-miss run (`tight_r1_forced_miss`) at the very end where I purposely kept prefix caching ON and replaced token `0` with unique IDs (`2000..2143`) on each turn from Turn 2 to Turn 10 for each chat. That meant a total of `13` fresh restarts, `2,080` requests, and `130` total rounds.
+
+I added that 1 forced-miss run (per [docs/protocol.md](https://github.com/sumitdotml/who-ate-my-kv/blob/main/docs/protocol.md)) to prove that turning on the prefix-caching flag alone gives `0` speedup (and near-zero overhead) without real block reuse. Note that changing token `0` does not make vLLM delete or throw away old blocks. Because each block's hash includes its parent block's hash ([`vllm/v1/core/kv_cache_utils.py:703-732`](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/v1/core/kv_cache_utils.py#L703-L732)), a new token `0` changes every downstream hash so nothing matches in lookup, while the old blocks stay sitting in the pool until evicted.
+
+All 13 timed runs ran on 1 Modal `NVIDIA A100-SXM4-40GB` container. Here is what I had predicted beforehand versus what actually happened.
+
+| Question                                 | Predicted before running                               | Actually observed                                                                                                                                |
+| ---------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| When eviction starts on Tight `7.0 GiB`  | Round 6 (end-of-Round-5 total `67,328 > 65,536` slots) | Late Round 5 at Chat 13 -> Chat 14 (1 round earlier, because the pool runs out while Round 5 is still in progress)                               |
+| Gradual slide or hard cliff              | Tail blocks trim bit by bit first, then drop to `0` once `block 0` is evicted | Short tail-trimming slide across 8 chats (R5 Chats 14 to 16, R6 Chats 1 to 5), then a hard cliff to `0` at Round 6 Chat 6 once `block 0` is gone |
+| How much is recompute vs waiting in line | Both grow after eviction                                                      | `4.96x` speedup drops to `1.00x`; at Turn 10 (Tight ON vs Roomy ON), median client TTFT rose `+123.03 ms`, median server TTFT rose `+104.82 ms`, and median queue wait rose `+22.88 ms` |
+
+---
+
+## 4. When cache eviction starts and why it drops to 0%
+
+<FigureFrame id="fig-eviction" number={1} caption="How KV prefix caching collapses under a fixed 7.0 GiB pool" wide invertDark>
+	<Image src={figEviction} widths={[960, 1600, 2240, 3190]} sizes="(max-width: 960px) 960px, 1120px" loading="eager" alt="Two panels. Left: median cached tokens reused per request in each round. Roomy 14 GiB climbs to 6,256 at Round 10, while Tight 7 GiB follows it through Round 5, drops to 0 at Round 6, and stays there. Right: a heatmap of cached tokens for each of the 16 chats on Tight, Run 1. Chats 14 to 16 are trimmed in Round 5, Chats 1 to 5 keep between 2,336 and 288 tokens in Round 6, and everything after that is 0." />
+</FigureFrame>
+
+When Round 5 is entered on the Tight `7.0 GiB` pool, all 16 chats are already holding `59,136` cached tokens out of the `65,520` usable slots, meaning we now have `6,384` free slots in the GPU's KV memory pool.
+
+Similar to the previous rounds, Chats 1 to 12 continue to grow by `512` net cached tokens each, which means `12 x 512 = 6,144`. By the end of Chat 12, only `240` free slots are left in the usable KV slots, and this is when Chat 13 enters the scene.
+
+> ... but `512` is the net growth per chat over a whole round (`512 - 240` would be `272`), so where does the `176` drop come from?
+
+So if we look into Chat 13 closely (this breakdown fits every observed row and the `v0.34.0` allocator math, though vLLM's logs do not record slot allocation per forward pass), right during the prefill stage<Sidenote id="prefill">**Prefill and decode:** prefill is the 1st part of a request, where the model reads the prompt tokens that are not cached yet and computes their KV vectors. Decode is everything after that, where each forward pass produces 1 new output token.</Sidenote> Chat 13 allocates `416` new slots, just like every other chat. Inside those `416`, there are `400` uncached prompt tokens (`384` new tokens from the user at Turn 5 plus `16` uncached tail tokens from Turn 4 that vLLM did not cache), and also `16` more slots for 1 new block to hold the 1st output token of Turn 5. The remaining 7 decode blocks (`112` slots) are only allocated later during decode.
+
+And because only `240` free slots are left, Chat 13 needs `416 - 240 = 176` slots from somewhere, so it ends up stealing those `176` slots off the end of the longest-idle chat, which is Chat 14 literally waiting behind it. As a result, Chat 14 goes from `3,696` to `3,520` cached tokens.
+
+Just milliseconds later, it is Chat 14's turn to start prefilling. Since it just lost `176` tokens, it now needs `400 + 176 = 576` slots. By this point there are `0` free KV slots available, so it has to steal all `576` tokens from the end of the longest-idle chat at this point, which is literally Chat 15 right behind it. So Chat 15 loses `576` cached tokens from the end of its blocks, going down from `3,696` to `3,120`. This is all reflected in the diagram as well, which means Chat 15 now needs `400 + 576 = 976` slots and steals `976` from Chat 16 (`3,696 -> 2,720`), and this continues to snowball by `+400` per chat across the group. Below is the exact progression on Tight ON (Run 1 of 3; in Run 2, R6 Chats 1 and 2 swap `2,000` and `2,336`).
+
+| Turn and chat | Cached tokens kept | Uncached tokens to compute | Server TTFT | Queue wait | Raw row                                                     |
+| ------------- | :----------------- | -------------------------- | ----------- | ---------- | ----------------------------------------------------------- |
+| R5 Chat 13    | 3,696 / 3,696      | 400                        | 28.41 ms    | 0.02 ms    | [L77](https://github.com/sumitdotml/who-ate-my-kv/blob/main/results/multi_chat_a100_40gb_r3/results.jsonl#L77) |
+| R5 Chat 14    | 3,520 / 3,696      | 576                        | 28.47 ms    | 0.03 ms    | [L78](https://github.com/sumitdotml/who-ate-my-kv/blob/main/results/multi_chat_a100_40gb_r3/results.jsonl#L78) |
+| R5 Chat 15    | 3,120 / 3,696      | 976                        | 28.47 ms    | 0.02 ms    | [L79](https://github.com/sumitdotml/who-ate-my-kv/blob/main/results/multi_chat_a100_40gb_r3/results.jsonl#L79) |
+| R5 Chat 16    | 2,720 / 3,696      | 1,376                      | 43.89 ms    | 0.01 ms    | [L80](https://github.com/sumitdotml/who-ate-my-kv/blob/main/results/multi_chat_a100_40gb_r3/results.jsonl#L80) |
+| R6 Chat 1     | 2,336 / 4,208      | 2,272                      | 54.33 ms    | 0.02 ms    | [L81](https://github.com/sumitdotml/who-ate-my-kv/blob/main/results/multi_chat_a100_40gb_r3/results.jsonl#L81) |
+| R6 Chat 2     | 2,000 / 4,208      | 2,608                      | 58.59 ms    | 0.03 ms    | [L82](https://github.com/sumitdotml/who-ate-my-kv/blob/main/results/multi_chat_a100_40gb_r3/results.jsonl#L82) |
+| R6 Chat 3     | 1,584 / 4,208      | 3,024                      | 69.38 ms    | 14.15 ms   | [L83](https://github.com/sumitdotml/who-ate-my-kv/blob/main/results/multi_chat_a100_40gb_r3/results.jsonl#L83) |
+| R6 Chat 4     | 1,168 / 4,208      | 3,440                      | 87.92 ms    | 35.20 ms   | [L84](https://github.com/sumitdotml/who-ate-my-kv/blob/main/results/multi_chat_a100_40gb_r3/results.jsonl#L84) |
+| R6 Chat 5     | 288 / 4,208        | 4,320                      | 66.67 ms    | 0.01 ms    | [L85](https://github.com/sumitdotml/who-ate-my-kv/blob/main/results/multi_chat_a100_40gb_r3/results.jsonl#L85) |
+| R6 Chat 6     | 0 / 4,208          | 4,608                      | 80.04 ms    | 13.07 ms   | [L86](https://github.com/sumitdotml/who-ate-my-kv/blob/main/results/multi_chat_a100_40gb_r3/results.jsonl#L86) |
+
+We can clearly see that the reuse here is fading partially first, from `3,520` going down until it reaches `288`, and then it stays pinned at `0` from Round 6 Chat 6 all the way through Round 10:
+
+- In `vllm==0.34.0`, finished chats free their blocks from back to front ([`vllm/v1/core/single_type_kv_cache_manager.py:604`](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/v1/core/single_type_kv_cache_manager.py#L604)) into a least-recently-used free queue ([`vllm/v1/core/block_pool.py:153`](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/v1/core/block_pool.py#L153), [<code>798</code>](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/v1/core/block_pool.py#L798)).
+- As long as eviction only trims the back of a chat, the front blocks (`block 0`, `block 1`, ...) survive and prefix caching can still reuse them.
+- By Round 6 Chat 6, incoming chats ahead of it (like Chat 5 needing `4,320` tokens) steal more tokens than Chat 6's entire saved history (`4,208`), wiping all the way through `block 0`.
+- From that point on, every chat has to recompute its whole prompt plus generate its `128`-token reply (`4,736` to `6,784` tokens total), which is always larger than the next idle chat's saved history (`4,208` to `6,256`), so every chat wipes the next idle chat in the circle past `block 0` before it arrives.
+
+And preemptions<Sidenote id="preemption">**Preemption:** when running requests need more KV blocks than the pool can free, vLLM pauses 1 of them, frees its blocks, and later restarts that request from its 1st token. That is different from eviction, which only drops saved blocks of chats that are idle between turns.</Sidenote> continue to stay `0` everywhere in my experiment, because 4 parallel running chats at Turn 10 only lock `4 x 6,784 = 27,136` slots, which is only `41%` of `65,536`. So that means vLLM could always find idle cached blocks to evict every time instead of having to pause a chat that was running. Basically that limit was never reached, so preemption always stayed `0`.
+
+---
+
+## 5. Why time to first token slows down
+
+<FigureFrame id="fig-ttft" number={2} caption="TTFT speedup collapse and queue wait breakdown" wide invertDark>
+	<Image src={figTtft} widths={[960, 1600, 2240, 3190]} sizes="(max-width: 960px) 960px, 1120px" loading="eager" alt="Two panels. Left: median server TTFT by round. Tight with Cache ON stays close to Roomy with Cache ON through Round 5, jumps from 21.4 to 81.6 ms at Round 6, and reaches 131.3 ms at Round 10, against 26.5 ms on Roomy. Right: client TTFT for Chat 4 on Turn 6, split into server TTFT, queue wait, and host overhead. The totals are 50.3 ms on Roomy ON, 158.1 ms on Tight ON, and 217.8 ms on Tight OFF." />
+</FigureFrame>
+
+If we take a look at this diagram, the total uncached tokens that vLLM had to compute per round on Tight ON in the first run were the following (`8.2x` jump from Round 5 to Round 6):
+
+- R1: `32,768`
+- R2: `6,400`
+- R3: `6,400`
+- R4: `6,400`
+- R5: `8,128`
+- R6: `66,352`
+- R7: `81,920`
+- R8: `90,112`
+- R9: `98,304`
+- R10: `106,496`
+
+Here, the median server TTFT on Tight ON across all 3 runs (`48` requests per round) jumped by `3.8x` in 1 round, from `21.39 ms` in Round 5 all the way to `81.57 ms` in Round 6, ending up reaching `131.32 ms` at Round 10.
+
+The Turn 10 medians across all 3 runs (`48` requests per arm, plus `16` requests from the 1 forced-miss run I added at the end) were as follows.
+
+| Setup                        | Cached tokens | Median server TTFT | Median client TTFT | Median queue wait | Max queue wait |
+| ---------------------------- | ------------- | ------------------ | ------------------ | ----------------- | -------------- |
+| Roomy `14.0 GiB`, Cache ON   | 6,256         | 26.50 ms           | 48.38 ms           | 0.01 ms           | 0.03 ms        |
+| Roomy `14.0 GiB`, Cache OFF  | 0             | 131.40 ms          | 172.20 ms          | 23.83 ms          | 179.57 ms      |
+| Tight `7.0 GiB`, Cache ON    | 0             | 131.32 ms          | 171.41 ms          | 22.89 ms          | 192.78 ms      |
+| Tight `7.0 GiB`, Cache OFF   | 0             | 131.38 ms          | 171.94 ms          | 23.77 ms          | 181.73 ms      |
+| Tight `7.0 GiB`, Forced miss | 0             | 131.38 ms          | 170.66 ms          | 22.20 ms          | 179.67 ms      |
+
+In this table, we can see that the median queue wait for Roomy with Cache ON is pretty negligible (`0.01 ms` median, `0.03 ms` max), whereas wherever nothing is cached (Roomy OFF, Tight ON after collapse, Tight OFF, and Forced miss), the median queue wait sits in the twenties (`22.20` to `23.83 ms`) and the max reaches as high as `179` to `193 ms`.
+
+Queue wait here is not caused by eviction or shared memory (notice Roomy OFF evicts nothing and still has `23.83 ms` median and `179.57 ms` max queue wait at Turn 10). Instead, `vllm serve` in version `0.34.0` defaults to limiting each GPU forward pass at `2,048` tokens on A100 GPUs ([`vllm/engine/arg_utils.py:3034-3040`](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/engine/arg_utils.py#L3034-L3040); this default is in the source rather than printed in the startup log). On Roomy with Cache ON, all 4 chats together only need `1,600` uncached tokens (`4 x 400`), because everything before that is already cached, so all 4 fit in 1 forward pass since `1,600 < 2,048`. Whenever prompts are uncached (Tight ON from Round 6 onward, Tight OFF, or Roomy OFF), the 4 chats exceed `2,048` tokens combined and have to take turns across multiple `2,048`-token forward passes, and as a result the queue wait goes up.
+
+And if we look at vLLM's timers, `queue_time_ms` ([`vllm/entrypoints/generate/base/serving.py:73`](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/entrypoints/generate/base/serving.py#L73)) ends up stopping the moment the CPU puts a chat into a forward pass, and this is actually confusing because that is not when the GPU actually starts running it. Based on the `vllm==0.34.0` source ([`vllm/config/vllm.py:1610-1637`](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/config/vllm.py#L1610-L1637), also not printed in the startup log), vLLM schedules 1 forward pass ahead asynchronously by default. So that means Chat 2 that has just been prepared can get something like `queue_time_ms = 0.02 ms` (for example, [L961](https://github.com/sumitdotml/who-ate-my-kv/blob/main/results/multi_chat_a100_40gb_r3/results.jsonl#L961) and [L962](https://github.com/sumitdotml/who-ate-my-kv/blob/main/results/multi_chat_a100_40gb_r3/results.jsonl#L962) on Roomy ON Run 1 Round 1), while it is actually still waiting on the GPU behind the forward pass of Chat 1. In reality it is waiting until Chat 1 is done, but that wait time ends up showing inside `time_to_first_token_ms` instead. For instance, on Turn 6, Chat 4 on Tight with Cache ON computed `3,440` tokens in `87.92 ms`, whereas Chat 1 on Tight with Cache OFF computed `4,608` tokens in `63.01 ms`.
+
+And the remaining gap between `client TTFT` and (`server TTFT + queue wait`) sits at `17.0` to `18.6 ms` median across all 5 setups (host JSON, HTTP, IPC, and SSE overhead, unattributed).
+
+<FigureFrame id="fig-forward-passes" number={3} caption="The uncached tokens Chats 1 to 4 had to compute at the start of Turn 6 (Run 1), against the 2,048-token limit of 1 forward pass. vLLM does not log which chat’s tokens went into which forward pass." wide fit>
+	<Turn6ForwardPasses />
+</FigureFrame>
+
+---
+
+## 6. Sanity checks
+
+i.e., basically me trying to confirm things to make sure I was not being tricked by numbers that look right on the surface while something else could be subtly and quietly wrong underneath, which could be like some sort of a hidden flag effect, or some sort of a silent prompt mismatch, or a lucky one-off run, and so on.
+
+For that, I ran a broken-prefix check (`tight_r1_forced_miss`, 1 fresh run of `160` requests). I purposely kept prefix caching ON while changing token `0` to a unique ID on each turn from Turn 2 to Turn 10. I could clearly see that it hit `0` cached tokens on all `144` returning requests from Turn 2 onward, and it matched Cache OFF on Turn 10 (`131.38 ms` vs `131.38 ms`).
+
+For the 3 fresh restarts on Tight and Roomy, Turn 10 median server TTFT stayed within `~1 ms` across all 3 runs (`1.01 ms` spread on Roomy ON, `0.19` to `0.30 ms` on the other 3 arms):
+
+- Roomy ON: `26.92`, `26.47`, `25.92 ms`
+- Roomy OFF: `131.21`, `131.40`, `131.51 ms`
+- Tight ON: `131.40`, `131.45`, `131.19 ms`
+- Tight OFF: `131.53`, `131.38`, `131.34 ms`
+
+Also, 1 interesting thing I had actually prepared for beforehand was `bfloat16` batching flipping the greedy argmax. If you look into my setup, you can see that I pre-prepared the user input tokens across all 10 turns for all 16 chats, and I deliberately did NOT pre-prepare the model response tokens. I was not trying to look at what the model is generating here and was only trying to experiment with inference behavior. In other words, the actual outputs did not matter to me, I just needed to make sure there were outputs, which is why I pre-prepared all the user token IDs for each turn for every chat.
+
+But there was a risk that if I had frozen the user prompts plus the model replies ahead of time, real model generation would end up flipping the greedy argmax even at `temperature=0.0` due to `bfloat16` floating-point behavior. So, every model reply is generated live here and fed straight back into that chat's next turn.
+
+And just like I was fearing, on Chat 2 Turn 1 (`session_02`) in both the Tight and Roomy runs, it actually happened even at `temperature=0.0` because of `bfloat16`. It produced 2 different replies depending on whether Turn 1 ran alone (`26` to `28 ms`) or in a batch (`53` to `63 ms`). Because my Python script always sends back whatever reply that server actually generated and cached on Turn 1 instead of pasting a pre-recorded reply from disk, `100%` cache reuse (`6,256 / 6,256`) was still kept by Roomy through Turn 10 even on Chat 2 ([L1746](https://github.com/sumitdotml/who-ate-my-kv/blob/main/results/multi_chat_a100_40gb_r3/results.jsonl#L1746)). Of course, the same flip occurred on Tight as well, but Tight evicted Chat 2 after Round 5 either way, so it did not matter as much there. Full details are in [Appendix B](#appendix-b-the-chat-2-turn-1-output-flip).
+
+---
+
+## 7. What this test does not cover (and what I want to try next)
+
+This test's scope was narrow. It used 1 small model (`Qwen3-0.6B`), 1 GPU (`A100-SXM4-40GB`), default LRU eviction with `vllm==0.34.0` pinned, `max_in_flight=4` (at most 4 chats in flight at a time), and 3 repeats.
+
+Also, an important caveat on the return order was the fact that all 16 chats took their turns in the exact same order (`Chat 1 -> 2 -> ... -> 16 -> 1`). That meant that without fail, the chat that sat idle the longest was always going to be the very next chat to come back. That is the worst possible access pattern for LRU eviction, which is why we could clearly see reuse drop all the way to `0%` instead of keeping a hot subset<Sidenote id="hot-subset">**Hot subset:** a few chats that come back often enough to stay at the recently-used end of the LRU queue, so their blocks survive while slower chats get evicted.</Sidenote> cached.
+
+From here onward, what I would like to test next:
+
+1. Skewed traffic (for example, 4 active "hot" chats returning frequently alongside 12 slower chats) to see whether LRU keeps the hot chats cached instead of collapsing to `0%`.
+2. Higher concurrency (`max_in_flight = 8` or `16`) where running chats actually compete for active blocks and trigger real preemptions.
+3. A larger model (`Qwen3-8B` or `14B`) where KV memory per token is much larger and the pool overflows with fewer chats.
+
+Earlier test runs and chronological lab notes live in [LOG.md](https://github.com/sumitdotml/who-ate-my-kv/blob/main/LOG.md).
+
+---
+
+## Acknowledgments
+
+I had originally planned to use a Colab A100 because I got the Gemini subscription that gave me 200 compute units per month I think, but I could never really get any GPUs allocated for me from the Colab CLI, so it was too unreliable for me to even bother with it for anything serious. Fortunately, Modal came along with their Modal Builders grant that I could apply for, and they actually awarded me enough Modal credits to cover this whole project. I could not have done all of this as efficiently without them giving me the credits, so I'm very grateful for their help in this cause.
+
+---
+
+## Appendix
+
+### Appendix A. Full environment, capacity table, and raw logs
+
+- Full environment manifest: [env_manifest.json](https://github.com/sumitdotml/who-ate-my-kv/blob/main/results/multi_chat_a100_40gb_r3/env_manifest.json)
+- Verification summary and startup logs: [summary.json](https://github.com/sumitdotml/who-ate-my-kv/blob/main/results/multi_chat_a100_40gb_r3/summary.json) and [`results/multi_chat_a100_40gb_r3/vllm_*.log`](https://github.com/sumitdotml/who-ate-my-kv/tree/main/results/multi_chat_a100_40gb_r3)
+- 10-turn combined KV demand across 16 chats: `34,560` tokens after Turn 1 -> `59,136` after Turn 4 -> `67,328` after Turn 5 -> `108,288` after Turn 10, compared against `65,536` slots (Tight) and `131,072` slots (Roomy)
+
+### Appendix B. The Chat 2 Turn 1 output flip
+
+- `session_02` Turn 1 output hash `39d0997af5f1` whenever it ran solo (`26` to `28 ms` server TTFT) vs `1a26d3148c1e` whenever it ran inside a batch (`53` to `63 ms` server TTFT)
+- Logged in [summary.json](https://github.com/sumitdotml/who-ate-my-kv/blob/main/results/multi_chat_a100_40gb_r3/summary.json) as `1` output mismatch and `9` downstream prompt mismatches in both Tight and Roomy groups (`0` in forced-miss, which only ran once)
+- Shows why live reply chaining is necessary for multi-turn prefix-caching benchmarks even at `temperature=0.0`
