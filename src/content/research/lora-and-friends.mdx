@@ -145,13 +145,35 @@ Selected training checkpoints were written under Tinker's training namespace as 
 
 _Table 1. Primary GSM8K comparison._
 
+Most of the `delta_vs_baseline_pp` column comes from answer formatting under the frozen scoring rule (see [Scoring correction](#51-scoring-correction)).
+
 The untouched baseline scored `1115/1319`, or `0.8453373768006065`. Attention-only LoRA scored `1193/1319`, `1196/1319`, and `1194/1319` across seeds `0`, `1`, and `2` respectively. Meanwhile, all-layer LoRA scored `1186/1319`, `1190/1319`, and `1189/1319` across the respective seeds.
 
 ![GSM8K accuracy by condition for the untouched baseline, attention-only LoRA, and all-layer LoRA.](../../assets/research/lora-and-friends/fig_03_gsm8k_accuracy_chart.png)
 
-_Figure 1. GSM8K accuracy by condition on the 1,319-example test set. The large markers show condition means; small markers show individual seeds. No statistical confidence interval is shown._
+_Figure 1. GSM8K accuracy by condition on the 1,319-example test set. The large markers show condition means; small markers show individual seeds. No statistical confidence interval is shown. The baseline bar uses the frozen rule (see [Scoring correction](#51-scoring-correction))._
 
 The attention-only range, `0.9045` to `0.9067`, sits above the all-layer range, `0.8992` to `0.9022`, in this retained run set. This non-overlap is descriptive evidence and does not remove the `N=3` limitation or the frozen inconclusive-band rule.
+
+### 5.1 Scoring correction
+
+<p class="research-caption"><i>Added on 2026-12-26.</i></p>
+
+The frozen scoring rule was followed as written, but it turned out to be too narrow. It compares the boxed answer to the reference as a number only when both are plain decimals, and falls back to a text match otherwise. Because it does not strip thousands separators, currency signs, or percent signs, the untouched baseline got penalized whenever it formatted answers that way (`70,000`, `\$460`, `60\%`), whereas the six fine-tuned adapters almost always emitted a bare number. On top of that, 14 GSM8K references contain a comma (`2,125`), so a correct `2125` was marked wrong in every run.
+
+I regraded the same retained predictions by numeric value and did not rerun any models.
+
+| condition      | frozen rule | compared as numbers |
+| -------------- | ----------: | ------------------: |
+| baseline       |      0.8453 |              0.9196 |
+| attention_only |      0.9055 |              0.9143 |
+| all_layer      |      0.9009 |              0.9100 |
+
+_Table 2. The same retained predictions under the frozen rule and compared as numbers._
+
+This means the `+6.015` and `+5.560` gains in Table 1 mostly reflect answer formatting, so I do not read them as a gain from fine-tuning. When compared as numbers, the untouched baseline sits slightly above both adapters. However, the adapter comparison this study was built for does not change. Attention-only still sits ahead of all-layer by `0.43` percentage points, which stays below the prewritten `0.01` threshold, so no winner is declared.
+
+The regrade script lives at [`scripts/regrade_gsm8k_numeric.py`](https://github.com/sumitdotml/lora-and-friends/blob/main/scripts/regrade_gsm8k_numeric.py), and its output is saved at [`artifacts/audits/gsm8k_numeric_regrade/regrade.json`](https://github.com/sumitdotml/lora-and-friends/blob/main/artifacts/audits/gsm8k_numeric_regrade/regrade.json).
 
 ## 6. Diagnostics
 
@@ -185,7 +207,7 @@ The disagreement view shows that the mean gap did not come from one seed alone. 
 | attention_only |            29.4 |           17,227,430 |                 6,556,081 |             359,127 |        0.9055 |                  13 |
 | all_layer      |            83.5 |           17,227,430 |                 6,556,081 |             356,620 |        0.9009 |                  17 |
 
-_Table 2. Token and adapter-size accounting._
+_Table 3. Token and adapter-size accounting._
 
 The training-side token counts were identical across conditions because the dataset and schedule were fixed. The `adapter_size_mb` values are retained rounded reporting values. On the HuggingFace model repo main branch, the attention-only `adapter_model.safetensors` files are `30,709,160` bytes each, and the all-layer files are `87,360,552` bytes each.
 
@@ -200,6 +222,7 @@ This is a scoped empirical case study and not a broad LoRA target-module law. Be
 - The setup uses one base model, one dataset recipe, one rank, one backend training path, and one selected LR per condition. Different ranks, datasets, optimizers, models, or answer-extraction contracts could change the result.
 - Tinker owned some backend LoRA details during training. The local runner controlled rank and layer-family switches, but it did not set `lora_alpha` or `lora_dropout`; those values are visible only in the exported adapter configs.
 - The exported HuggingFace adapter configs use PEFT's saved config format. The public directories are organized by the experimental conditions used in this study, while the exported config files themselves use PEFT's generic `target_modules` representation.
+- The frozen answer normalization does not strip thousands separators, currency signs, or percent signs, so the reported baseline score understates the untouched model (see [Scoring correction](#51-scoring-correction)).
 
 ## 9. Reproducibility
 
