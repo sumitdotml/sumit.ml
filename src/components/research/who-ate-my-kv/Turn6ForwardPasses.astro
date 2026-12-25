@@ -5,6 +5,7 @@ const PASSES = [1, 2, 3, 4, 5, 6];
 
 const roomy = {
 	name: "Roomy ON",
+	setup: "roomy",
 	note: ["1,600 uncached tokens,", "fits in 1 forward pass"],
 	uncached: [400, 400, 400, 400],
 	queueWait: ["0.01", "0.01", "0.01", "0.02"],
@@ -12,6 +13,7 @@ const roomy = {
 };
 const tight = {
 	name: "Tight ON",
+	setup: "tight",
 	note: ["11,344 uncached tokens,", "at least 6 forward passes"],
 	uncached: [2272, 2608, 3024, 3440],
 	queueWait: ["0.02", "0.03", "14.15", "35.20"],
@@ -112,10 +114,17 @@ const drawings = layouts.map(({ size, width, tableGap, stacked }) => {
 				1 forward pass, at most 2,048 tokens
 			</text>
 			<rect
-				class="block"
+				class="block roomy"
 				x={d.stacked ? 1 : 305}
 				y={d.stacked ? 25 : 1}
-				width="24"
+				width="12"
+				height="14"
+			/>
+			<rect
+				class="block tight"
+				x={d.stacked ? 13 : 317}
+				y={d.stacked ? 25 : 1}
+				width="12"
 				height="14"
 			/>
 			<text class="muted" x={d.stacked ? 34 : 338} y={d.stacked ? 37 : 13}>
@@ -124,7 +133,7 @@ const drawings = layouts.map(({ size, width, tableGap, stacked }) => {
 
 			{d.rows.map((row) => (
 				<g transform={`translate(0 ${row.y})`}>
-					<text class="heading" y="14">
+					<text class:list={["heading", row.setup]} y="14">
 						{row.name}
 					</text>
 					{d.stacked ? (
@@ -161,7 +170,7 @@ const drawings = layouts.map(({ size, width, tableGap, stacked }) => {
 						{row.blocks.map((block) => (
 							<>
 								<rect
-									class="block"
+									class:list={["block", row.setup]}
 									x={block.x}
 									y={72 + (CELL_HEIGHT - BLOCK_HEIGHT) / 2}
 									width={block.width}
@@ -172,7 +181,7 @@ const drawings = layouts.map(({ size, width, tableGap, stacked }) => {
 										<tspan x={block.x + block.width / 2} y="104">
 											{block.chat}
 										</tspan>
-										<tspan x={block.x + block.width / 2} y="122">
+										<tspan class="num" x={block.x + block.width / 2} y="122">
 											{block.tokens.toLocaleString("en-US")}
 										</tspan>
 									</text>
@@ -209,10 +218,13 @@ const drawings = layouts.map(({ size, width, tableGap, stacked }) => {
 							<text y={78 + i * 28}>{row.name}</text>
 							{row[table.key].map((value, chat) => (
 								<text
-									class:list={{
-										strong:
-											table.key === "queueWait" && row === tight && chat >= 2,
-									}}
+									class:list={[
+										"num",
+										{
+											strong:
+												table.key === "queueWait" && row === tight && chat >= 2,
+										},
+									]}
 									x={LABEL_WIDTH + (chat + 1) * d.columnWidth}
 									y={78 + i * 28}
 									text-anchor="end"
@@ -229,12 +241,37 @@ const drawings = layouts.map(({ size, width, tableGap, stacked }) => {
 }
 
 <style is:global>
+	/* matching the other figures: serif labels, mono numbers, blue = Roomy, red = Tight */
 	.forward-passes {
+		--fp-roomy: #0066c0;
+		--fp-tight: #c4120f;
 		margin-inline: auto;
 		font-size: 14px;
 	}
 
+	@media not print {
+		[data-theme="dark"] .forward-passes {
+			--fp-roomy: #489fd1;
+			--fp-tight: #d5675f;
+		}
+	}
+
+	.forward-passes .roomy {
+		--fp-tone: var(--fp-roomy);
+	}
+
+	.forward-passes .tight {
+		--fp-tone: var(--fp-tight);
+	}
+
+	.forward-passes .num {
+		font-family: var(--font-mono);
+		font-size: 0.93em;
+	}
+
+	/* setting the font on the text, since the site sets a sans font on every figure svg */
 	.forward-passes text {
+		font-family: var(--font-serif);
 		fill: var(--fig-ink);
 	}
 
@@ -247,6 +284,11 @@ const drawings = layouts.map(({ size, width, tableGap, stacked }) => {
 		font-weight: 600;
 	}
 
+	.forward-passes .heading.roomy,
+	.forward-passes .heading.tight {
+		fill: var(--fp-tone);
+	}
+
 	.forward-passes .strong {
 		font-weight: 600;
 		fill: var(--fig-ink);
@@ -257,10 +299,10 @@ const drawings = layouts.map(({ size, width, tableGap, stacked }) => {
 		stroke: var(--fig-faint);
 	}
 
-	/* keeping the blocks grey, since orange already means queue wait in Figure 2 */
+	/* tinting the blocks, so the labels inside them stay readable in both themes */
 	.forward-passes .block {
-		fill: color-mix(in srgb, var(--fig-ink) 22%, var(--fig-node));
-		stroke: var(--fig-ink);
+		fill: color-mix(in srgb, var(--fp-tone) 26%, var(--fig-node));
+		stroke: var(--fp-tone);
 		stroke-width: 1.5;
 	}
 

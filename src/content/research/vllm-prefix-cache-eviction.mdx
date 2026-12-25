@@ -1,7 +1,7 @@
 ---
 title: "When LRU Eviction Cancels\u00A0Out vLLM Prefix Caching"
 subtitle: "An experiment where I measure when automatic prefix caching in production vLLM stops helping as 16 independent growing multi-turn chats compete for a fixed KV-cache pool."
-image: "../../assets/research/who-ate-my-kv/01_eviction_heatmap_and_curve.png"
+image: "../../assets/research/who-ate-my-kv/link-preview.png"
 date: 2026-12-23
 authors:
   - name: "sumitdotml"
@@ -23,8 +23,9 @@ import FigureFrame from "../../components/research/FigureFrame.astro";
 import Ref from "../../components/research/Ref.astro";
 import Sidenote from "../../components/research/Sidenote.astro";
 import Turn6ForwardPasses from "../../components/research/who-ate-my-kv/Turn6ForwardPasses.astro";
-import figEviction from "../../assets/research/who-ate-my-kv/01_eviction_heatmap_and_curve.png";
-import figTtft from "../../assets/research/who-ate-my-kv/02_ttft_breakdown_tight_vs_roomy.png";
+import figEviction from "../../assets/research/who-ate-my-kv/fig1-eviction.png";
+import figChain from "../../assets/research/who-ate-my-kv/fig-chain.png";
+import figTtft from "../../assets/research/who-ate-my-kv/fig2-ttft.png";
 
 ## TL;DR (kinda)
 
@@ -119,8 +120,8 @@ All 13 timed runs ran on 1 Modal `NVIDIA A100-SXM4-40GB` container. Here is what
 
 ## 4. When cache eviction starts and why it drops to 0%
 
-<FigureFrame id="fig-eviction" number={1} caption="How KV prefix caching collapses under a fixed 7.0 GiB pool" wide invertDark>
-	<Image src={figEviction} widths={[960, 1600, 2240, 3190]} sizes="(max-width: 960px) 960px, 1120px" loading="eager" alt="Two panels. Left: median cached tokens reused per request in each round. Roomy 14 GiB climbs to 6,256 at Round 10, while Tight 7 GiB follows it through Round 5, drops to 0 at Round 6, and stays there. Right: a heatmap of cached tokens for each of the 16 chats on Tight, Run 1. Chats 14 to 16 are trimmed in Round 5, Chats 1 to 5 keep between 2,336 and 288 tokens in Round 6, and everything after that is 0." />
+<FigureFrame id="fig-eviction" number={1} caption="How KV prefix caching collapses under a fixed 7.0 GiB pool. The left panel plots median cached tokens per request across all 3 runs, while the right panel shows the cached tokens kept by each of the 16 chats on Tight (Run 1). Numbers are printed on cells where a chat was only partly evicted." wide invertDark>
+	<Image src={figEviction} widths={[960, 1600, 2240, 3360]} sizes="(max-width: 960px) 960px, 1120px" loading="eager" alt="Two panels. Left: median cached tokens reused per request in each round. Roomy 14.0 GiB climbs to 6,256 at Round 10, while Tight 7.0 GiB tracks it through Round 5 before dropping to 0 at Round 6 and staying there. Cache OFF and Forced miss stay at 0 in every round. Right: a grid of cached tokens kept for each of the 16 chats on Tight (Run 1). Chats 14 to 16 get trimmed in Round 5, Chats 1 to 5 keep between 2,336 and 288 tokens in Round 6, and everything after that is 0." />
 </FigureFrame>
 
 When Round 5 is entered on the Tight `7.0 GiB` pool, all 16 chats are already holding `59,136` cached tokens out of the `65,520` usable slots, meaning we now have `6,384` free slots in the GPU's KV memory pool.
@@ -133,7 +134,13 @@ So if we look into Chat 13 closely (this breakdown fits every observed row and t
 
 And because only `240` free slots are left, Chat 13 needs `416 - 240 = 176` slots from somewhere, so it ends up stealing those `176` slots off the end of the longest-idle chat, which is Chat 14 literally waiting behind it. As a result, Chat 14 goes from `3,696` to `3,520` cached tokens.
 
-Just milliseconds later, it is Chat 14's turn to start prefilling. Since it just lost `176` tokens, it now needs `400 + 176 = 576` slots. By this point there are `0` free KV slots available, so it has to steal all `576` tokens from the end of the longest-idle chat at this point, which is literally Chat 15 right behind it. So Chat 15 loses `576` cached tokens from the end of its blocks, going down from `3,696` to `3,120`. This is all reflected in the diagram as well, which means Chat 15 now needs `400 + 576 = 976` slots and steals `976` from Chat 16 (`3,696 -> 2,720`), and this continues to snowball by `+400` per chat across the group. Below is the exact progression on Tight ON (Run 1 of 3; in Run 2, R6 Chats 1 and 2 swap `2,000` and `2,336`).
+Just milliseconds later, it is Chat 14's turn to start prefilling. Since it just lost `176` tokens, it now needs `400 + 176 = 576` slots. By this point there are `0` free KV slots available, so it has to steal all `576` tokens from the end of the longest-idle chat at this point, which is literally Chat 15 right behind it. So Chat 15 loses `576` cached tokens from the end of its blocks, going down from `3,696` to `3,120`. This is all reflected in the diagram as well, which means Chat 15 now needs `400 + 576 = 976` slots and steals `976` from Chat 16 (`3,696 -> 2,720`), and this continues to snowball by `+400` per chat across the group.
+
+<FigureFrame id="fig-chain" number={2} caption="Where Chats 13 to 15 got their slots late in Round 5, and the cached tokens kept by each chat when its turn came (Tight ON, Run 1). Each arrow points to the chat that lost those slots. Cached tokens kept are measured, while the slots needed are worked out from the measured counts and the allocator math since vLLM does not log slot allocation." medium invertDark>
+	<Image src={figChain} widths={[960, 1728, 2592]} sizes="(max-width: 960px) 960px, 864px" loading="eager" alt="Bars for Round 5 Chats 13 to 16 and Round 6 Chats 1 to 6 on Tight ON (Run 1). In Round 5, cached tokens kept are 3,696, 3,520, 3,120, and 2,720 out of 3,696, and in Round 6 they are 2,336, 2,000, 1,584, 1,168, 288, and 0 out of 4,208. Chat 13 needed 416 slots (240 free and 176 taken from Chat 14), Chat 14 needed 576 (all taken from Chat 15), and Chat 15 needed 976 (all taken from Chat 16). Chat 5 needed 4,320 tokens, more than Chat 6's entire saved history of 4,208. Cached tokens kept are measured, and the slots needed are worked out." />
+</FigureFrame>
+
+Below is the exact progression on Tight ON (Run 1 of 3; in Run 2, R6 Chats 1 and 2 swap `2,000` and `2,336`).
 
 | Turn and chat | Cached tokens kept | Uncached tokens to compute | Server TTFT | Queue wait | Raw row                                                     |
 | ------------- | :----------------- | -------------------------- | ----------- | ---------- | ----------------------------------------------------------- |
@@ -161,8 +168,8 @@ And preemptions<Sidenote id="preemption">**Preemption:** when running requests n
 
 ## 5. Why time to first token slows down
 
-<FigureFrame id="fig-ttft" number={2} caption="TTFT speedup collapse and queue wait breakdown" wide invertDark>
-	<Image src={figTtft} widths={[960, 1600, 2240, 3190]} sizes="(max-width: 960px) 960px, 1120px" loading="eager" alt="Two panels. Left: median server TTFT by round. Tight with Cache ON stays close to Roomy with Cache ON through Round 5, jumps from 21.4 to 81.6 ms at Round 6, and reaches 131.3 ms at Round 10, against 26.5 ms on Roomy. Right: client TTFT for Chat 4 on Turn 6, split into server TTFT, queue wait, and host overhead. The totals are 50.3 ms on Roomy ON, 158.1 ms on Tight ON, and 217.8 ms on Tight OFF." />
+<FigureFrame id="fig-ttft" number={3} caption="TTFT speedup collapse and queue wait breakdown. The left panel plots median server TTFT across all 3 runs with the gap between Tight ON and Roomy ON shaded from Round 6 onward. The right panel splits client TTFT for Chat 4 on Turn 6 (Run 1) into server TTFT, queue wait, and host overhead (queue wait on Roomy ON is 0.02 ms)." wide invertDark>
+	<Image src={figTtft} widths={[960, 1600, 2240, 3360]} sizes="(max-width: 960px) 960px, 1120px" loading="eager" alt="Two panels. Left: median server TTFT by round. Tight with Cache ON stays close to Roomy with Cache ON through Round 5, then jumps from 21.4 to 81.6 ms at Round 6 and climbs to 131.3 ms at Round 10 against 26.5 ms on Roomy. Tight with Cache OFF and Forced miss rise together from Round 1, and Tight with Cache ON joins them from Round 7. Right: client TTFT for Chat 4 on Turn 6, split into server TTFT, queue wait, and host overhead. Totals are 50.3 ms on Roomy ON, 158.1 ms on Tight ON, and 217.8 ms on Tight OFF." />
 </FigureFrame>
 
 If we take a look at this diagram, the total uncached tokens that vLLM had to compute per round on Tight ON in the first run were the following (`8.2x` jump from Round 5 to Round 6):
@@ -198,7 +205,7 @@ And if we look at vLLM's timers, `queue_time_ms` ([`vllm/entrypoints/generate/ba
 
 And the remaining gap between `client TTFT` and (`server TTFT + queue wait`) sits at `17.0` to `18.6 ms` median across all 5 setups (host JSON, HTTP, IPC, and SSE overhead, unattributed).
 
-<FigureFrame id="fig-forward-passes" number={3} caption="The uncached tokens Chats 1 to 4 had to compute at the start of Turn 6 (Run 1), against the 2,048-token limit of 1 forward pass. Token counts and times are measured. vLLM does not log which tokens went into which forward pass, so their placement here is drawn for illustration." fit>
+<FigureFrame id="fig-forward-passes" number={4} caption="The uncached tokens Chats 1 to 4 had to compute at the start of Turn 6 (Run 1), against the 2,048-token limit of 1 forward pass. Token counts and times are measured. vLLM does not log which tokens went into which forward pass, so their placement here is drawn for illustration." fit>
 	<Turn6ForwardPasses />
 </FigureFrame>
 
