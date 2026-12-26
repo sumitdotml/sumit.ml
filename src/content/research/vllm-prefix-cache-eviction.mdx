@@ -114,7 +114,7 @@ All 13 timed runs ran on 1 Modal `NVIDIA A100-SXM4-40GB` container. Here is what
 | ---------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | When eviction starts on Tight `7.0 GiB`  | Round 6 (end-of-Round-5 total `67,328 > 65,536` slots) | Late Round 5 at Chat 13 -> Chat 14 (1 round earlier, because the pool runs out while Round 5 is still in progress)                               |
 | Gradual slide or hard cliff              | Tail blocks trim bit by bit first, then drop to `0` once `block 0` is evicted | Short tail-trimming slide across 8 chats (R5 Chats 14 to 16, R6 Chats 1 to 5), then a hard cliff to `0` at Round 6 Chat 6 once `block 0` is gone |
-| How much is recompute vs waiting in line | Both grow after eviction                                                      | `4.96x` speedup drops to `1.00x`; at Turn 10 (Tight ON vs Roomy ON), median client TTFT rose `+123.03 ms`, median server TTFT rose `+104.82 ms`, and median queue wait rose `+22.88 ms` |
+| How much is recompute vs waiting in line | Both grow after eviction                                                      | `4.96x` median server TTFT speedup drops to `1.00x`; at Turn 10 (Tight ON vs Roomy ON), median client TTFT rose `+123.03 ms`, median server TTFT rose `+104.82 ms`, and median queue wait rose `+22.88 ms` |
 
 ---
 
