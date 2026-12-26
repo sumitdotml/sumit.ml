@@ -236,7 +236,7 @@ And just like I was fearing, on Chat 2 Turn 1 (`session_02`) in both the Tight a
 
 This test's scope was narrow. It used 1 small model (`Qwen3-0.6B`), 1 GPU (`A100-SXM4-40GB`), default LRU eviction with `vllm==0.34.0` pinned, `max_in_flight=4` (at most 4 chats in flight at a time), and 3 repeats.
 
-Also, an important caveat on the return order was the fact that all 16 chats took their turns in the exact same order (`Chat 1 -> 2 -> ... -> 16 -> 1`). That meant that without fail, the chat that sat idle the longest was always going to be the very next chat to come back. That is the worst possible access pattern for LRU eviction, which is why we could clearly see reuse drop all the way to `0%` instead of keeping a hot subset<Sidenote id="hot-subset">**Hot subset:** a few chats that come back often enough to stay at the recently-used end of the LRU queue, so their blocks survive while slower chats get evicted.</Sidenote> cached.
+Also, an important caveat on the return order was the fact that all 16 chats took their turns in the exact same order (`Chat 1 -> 2 -> ... -> 16 -> 1`). That meant that without fail, the chat that sat idle the longest was always going to be the very next chat to come back. That is the worst possible access pattern for LRU eviction <Cite id="sharma" authors="Sharma" year={2026} />, which is why we could clearly see reuse drop all the way to `0%` instead of keeping a hot subset<Sidenote id="hot-subset">**Hot subset:** a few chats that come back often enough to stay at the recently-used end of the LRU queue, so their blocks survive while slower chats get evicted.</Sidenote> cached.
 
 From here onward, what I would like to test next:
 
@@ -251,6 +251,17 @@ Earlier test runs and chronological lab notes live in [LOG.md](https://github.co
 ## Acknowledgments
 
 I had originally planned to use a Colab A100 because I got the Gemini subscription that gave me 200 compute units per month I think, but I could never really get any GPUs allocated for me from the Colab CLI, so it was too unreliable for me to even bother with it for anything serious. Fortunately, [Modal](https://modal.com/) came along with their Modal Builders grant that I could apply for, and they actually awarded me enough Modal credits to cover this whole project. I could not have done all of this as efficiently without them giving me the credits, so I'm very grateful for their help in this cause.
+
+---
+
+## Related work
+
+Here is some related work I found while doing further reading after the project.
+
+- "The Agent Memory Wall: Measuring and Managing the GPU Energy of KV Caches for AI Agents" <Cite id="sharma" authors="Sharma" year={2026} />
+- "Serving Agentic Robot Fleets: Workload Characterization, KV-Cache Thrashing, and Admission Control" <Cite id="he" authors="He" year={2026} />
+- "PrefixBench-H100: Characterizing Prefix Reuse and Time-to-First-Token in H100 LLM Serving" <Cite id="prefixbench" authors="Shewale et al." year={2026} />
+- "Welcome, Heterogeneous Intelligence" <Cite id="callosum" authors="Callosum" year={2026} />
 
 ---
 
@@ -276,6 +287,34 @@ I had originally planned to use a Colab A100 because I got the Gemini subscripti
   title="Qwen3 Technical Report"
   url="https://arxiv.org/abs/2505.09388"
   arxiv="2505.09388" />
+
+<Ref id="sharma"
+  authors="Sharma, B. B."
+  year={2026}
+  title="The Agent Memory Wall: Measuring and Managing the GPU Energy of KV Caches for AI Agents"
+  url="https://doi.org/10.5281/zenodo.24146466"
+  venue="Zenodo preprint" />
+
+<Ref id="he"
+  authors="He, S."
+  year={2026}
+  title="Serving Agentic Robot Fleets: Workload Characterization, KV-Cache Thrashing, and Admission Control"
+  url="https://arxiv.org/abs/2611.01404"
+  arxiv="2611.01404" />
+
+<Ref id="prefixbench"
+  authors="Shewale, O., Kumar, D., and Yadav, D. K."
+  year={2026}
+  title="PrefixBench-H100: Characterizing Prefix Reuse and Time-to-First-Token in H100 LLM Serving"
+  url="https://arxiv.org/abs/2609.19657"
+  arxiv="2609.19657" />
+
+<Ref id="callosum"
+  authors="Callosum"
+  year={2026}
+  title="Welcome, Heterogeneous Intelligence"
+  url="https://www.callosum.com/blog/welcome-heterogeneous-intelligence"
+  venue="Callosum blog" />
 
 ---
 
