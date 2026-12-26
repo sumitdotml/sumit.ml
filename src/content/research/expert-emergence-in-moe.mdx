@@ -1,7 +1,7 @@
 ---
-title: "Expert Emergence in a Small Sparse MoE Transformer Trained on Code, Math, and Prose"
-subtitle: "Training a small MoE model on code, math, and prose to observe whether expert routing patterns emerge from domain structure."
-image: "../../assets/research/expert-emergence-in-moe/training_curves.png"
+title: "A Small Sparse MoE Transformer Trained on Code, Math, and Prose"
+subtitle: "What held up after an equal-step dense baseline, untrained routers, and a fixed token split."
+image: "../../assets/research/expert-emergence-in-moe/domain_routing_trained_vs_step0.png"
 date: 2026-02-27
 authors:
   - name: "sumitdotml"
@@ -9,14 +9,16 @@ authors:
     affiliation: "Independent"
 codeUrl: "https://github.com/sumitdotml/moe-emergence"
 modelUrl: "https://huggingface.co/sumitdotml/moe-emergence"
-logsUrl: "https://wandb.ai/sumit-ml/moe-emergence"
 keywords:
   - "mixture of experts"
-  - "expert specialization"
+  - "expert routing"
   - "sparse transformers"
   - "routing"
   - "load balancing"
 draft: false
+revisions:
+  - date: 2026-12-27
+    note: "Reran the dense baseline for 10,000 steps which cut the MoE's lead from 3.6% to 0.5% and added checks that show the domain routing was there before training. Also added 3-seed runs of dense, the MoE and a fixed token-ID split & corrected the noise value, router entropy and the no-LB comparison."
 ---
 
 import Cite from "../../components/research/Cite.astro";
@@ -25,25 +27,25 @@ import Sidenote from "../../components/research/Sidenote.astro";
 
 ## TL;DR
 
-I trained a GPT-2-based MoE model on three domains (code, math, prose) to see whether experts develop routing preferences, and they do! The MoE model beats a dense baseline by 3.6% on aggregate eval loss, with math seeing the largest gain (14%) and prose the only regression (1.6%). Removing the load balancing loss causes full expert collapse within 500 training steps. Top-2 routing provides a negligible 0.14% improvement over top-1, confirming that a single active expert per token captures most of the benefit.
+I replaced the feed-forward blocks in layers 8 to 11 of pretrained GPT-2 with top-1 MoE layers of 8 experts each and trained the model on 3 domains (code, math, and prose) to see whether experts would develop domain preferences. ... and I did not find signs that they did. Untrained routers already split the 3 domains about as much as the trained router (in fact, usually more). Training still made the experts diverge on math and code. When I sent every token to a random expert, math loss rose by 14%, which wouldn't happen if the experts were interchangeable. Against a dense baseline trained for the same 10,000 steps, the MoE also lowered language-model (LM) loss by 0.96% across 3 training seeds. The gain for this came from math (4.35% lower), and prose got slightly worse (0.56%). To check whether the learned router was behind that lead, I replaced it with a fixed split by token ID. In this setup, that fixed split beat both models at 1.62% below dense and 0.66% below the learned router. Therefore, learned routing isn't needed for the lead over dense here. These runs also don't separate that gain from the MoE's extra parameters (257M against 124M). Turning off the load balancing loss and router noise caused partial collapse within 500 steps. By then, 1 expert in layer 9 had taken 73.6% of tokens (see the ablation section).
 
 ## 1. Motivation
 
-Mixture-of-Experts (MoE) models route each token to a subset of "expert" feed-forward networks instead of passing everything through one shared FFN. Different experts learn different things, and the router learns which expert to call for which input. This goes back to <Cite id="jacobs1991" authors="Jacobs et al." year={1991} /> and has been scaled up in modern Transformers by <Cite id="shazeer2017" authors="Shazeer et al." year={2017} /> and <Cite id="fedus2022" authors="Fedus et al." year={2022} />.
+Mixture-of-Experts (MoE) models route each token to a subset of "expert" feed-forward networks instead of passing everything through one shared FFN.<Sidenote id="ffn">**FFN and MLP:** I use FFN (feed-forward network) and MLP (multi-layer perceptron) interchangeably in this report. Both mean the block of 2 linear layers that comes after attention in each Transformer layer.</Sidenote> Different experts learn different things and the router learns which expert to call for which input accordingly. This goes back to <Cite id="jacobs1991" authors="Jacobs et al." year={1991} /> and has been scaled up in modern Transformers by <Cite id="shazeer2017" authors="Shazeer et al." year={2017} /> and <Cite id="fedus2022" authors="Fedus et al." year={2022} />.
 
 I wanted to see this happen from scratch, at small scale, with interpretable domains. If I train a GPT-2-sized MoE on code, math, and prose, will the experts specialize by domain? Will expert 3 end up handling math while expert 7 handles code? Or will the routing stay diffuse?
 
-This project is pedagogical, not competitive. The goal is a trained sparse Transformer with visualizations showing routing patterns, entropy curves, and expert affinity heatmaps. Not SOTA perplexity.
+This project was mostly a pedagogical direction and I did not quite intend it to be competitive. The goal was to get a trained sparse Transformer with visualizations showing routing patterns, entropy curves and some expert affinity heatmaps.
 
 ## 2. Architecture
 
 ### Base Model
 
-I started from GPT-2 small <Cite id="radford2019" authors="Radford et al." year={2019} /> (124M parameters, 12 Transformer layers). The last 4 layers (8 through 11) have their feed-forward networks replaced with MoE layers, each containing 8 experts with top-1 routing. The earlier layers (0 through 7) stay dense because they handle general linguistic features that don't need domain-specific routing.
+I started from GPT-2 small <Cite id="radford2019" authors="Radford et al." year={2019} /> (124M parameters, 12 Transformer layers). The last 4 layers (8 through 11) have their FFNs replaced with MoE layers (I chose 8 experts with top-1 routing for each layer). I kept the earlier layers (0 through 7) dense since I assumed they handle general linguistic features that don't need domain-specific routing. With 8 experts in each of the 4 MoE layers, the MoE model ends up with 257M total parameters, while top-1 routing still activates about 124M per token (~ the same as the dense model).
 
 ### MoE Layer Design
 
-Each MoE layer replaces the original `MLP` block. I used a learned linear projection from the hidden dimension to the number of experts as the router:
+Each MoE layer replaces the original FFN block. I used a learned linear projection from the hidden dimension to the number of experts as the router:
 
 ```python
 # router: [batch * seq_len, d_model] -> [batch * seq_len, n_experts]
@@ -56,18 +58,17 @@ For top-1 routing, each token is dispatched to exactly one expert. The forward p
 
 ### Expert Initialization
 
-I initialized each expert as a `deepcopy` of the original pretrained MLP, plus a small amount of Gaussian noise (`std=0.01`). The model begins training with 8 copies of a working FFN rather than 8 random networks, which avoids the cold-start problem of learning from scratch. The noise breaks symmetry so experts can diverge during training.
+I initialized each expert as a `deepcopy` of the original pretrained FFN, plus a small amount of Gaussian noise (`std = param.std() * 1e-3`). The model begins training with 8 copies of a working FFN instead of 8 random networks so as to avoid the cold-start problem of learning from scratch. The noise here breaks symmetry so that experts can diverge during training.
 
 ### Auxiliary Losses
 
 Two auxiliary losses prevent degenerate routing:
 
-1. **Load balancing loss** <Cite id="fedus2022" authors="Fedus et al." year={2022} />: penalizes uneven expert utilization. Defined as `n_experts * sum(f_i * P_i)` where `f_i` is the fraction of tokens routed to expert `i` and `P_i` is the mean router probability for expert `i`. The minimum value is 1.0 at perfect balance. Coefficient: `lb_coef = 0.01`.
+1. **Load balancing loss** <Cite id="fedus2022" authors="Fedus et al." year={2022} />: penalizes uneven expert utilization. Defined as `n_experts * sum(f_i * P_i)` where `f_i` is the fraction of tokens routed to expert `i` and `P_i` is the mean router probability for expert `i`. It equals 1.0 when every expert gets an equal share of tokens and can dip slightly below 1.0 if busier experts have lower mean probability; therefore, 1.0 isn't a hard minimum. Coefficient: `lb_coef = 0.01`.
 
 2. **Z-loss** <Cite id="zoph2022" authors="Zoph et al." year={2022} />: stabilizes router logit magnitudes. Defined as `mean(logsumexp(router_logits)^2)`. Prevents the router from producing extremely confident (or noisy) predictions. Coefficient: `z_coef = 0.001`.
 
-The total loss is: `LM_loss + lb_coef * LB_loss + z_coef * Z_loss`.
-
+The total loss is: `LM_loss + lb_coef * LB_loss + z_coef * Z_loss`. `LM_loss` is the usual next-token cross-entropy. The other 2 terms only exist to keep routing balanced, so the dense model has no such terms.
 
 ## 3. Training Setup
 
@@ -75,11 +76,11 @@ The total loss is: `LM_loss + lb_coef * LB_loss + z_coef * Z_loss`.
 
 Three domains, each capped at 10MB of raw text:
 
-| Domain | Source | Description |
-|--------|--------|-------------|
-| Code | CodeParrot-clean | Diverse Python files |
-| Math | MathQA <Cite id="amini2019" authors="Amini et al." year={2019} /> | Problem + rationale pairs |
-| Prose | C4 <Cite id="raffel2020" authors="Raffel et al." year={2020} /> | Filtered web text |
+| Domain | Source                                                            | Description               |
+| ------ | ----------------------------------------------------------------- | ------------------------- |
+| Code   | CodeParrot-clean                                                  | Diverse Python files      |
+| Math   | MathQA <Cite id="amini2019" authors="Amini et al." year={2019} /> | Problem + rationale pairs |
+| Prose  | C4 <Cite id="raffel2020" authors="Raffel et al." year={2020} />   | Filtered web text         |
 
 Texts are tokenized with the GPT-2 tokenizer, packed into 512-token blocks with domain labels, and token-balanced so each domain contributes equally to training batches. Without balancing, code produces 1.9x more tokens than prose, enough to bias expert routing toward code patterns.
 
@@ -87,197 +88,427 @@ After balancing: 4,296 blocks per domain, 12,888 total (~6.6M tokens). At 10,000
 
 ### Runs
 
-| Run | Mode | Steps | Key Change |
-|-----|------|-------|------------|
-| Dense baseline | Dense GPT-2 | 5,000 | No MoE layers |
-| MoE main | Top-1, 8 experts | 10,000 | Primary experiment |
-| No-LB ablation | Top-1, lb_coef=0 | 2,000 (early-stopped at 500) | Tests necessity of load balancing |
-| Top-2 directional | Top-2, 8 experts | 10,000 | Tests whether a second expert helps |
+| Run                          | Mode                                | Steps                           | Key Change                          |
+| ---------------------------- | ----------------------------------- | ------------------------------- | ----------------------------------- |
+| Dense baseline               | Dense GPT-2                         | 5,000                           | No MoE layers                       |
+| Dense baseline, 10,000 steps | Dense GPT-2                         | 10,000                          | Same schedule as MoE main           |
+| MoE main                     | Top-1, 8 experts                    | 10,000                          | Primary experiment                  |
+| No-LB ablation               | Top-1, lb_coef=0, no router noise   | 2,000 (early-stopped at 500)    | Tests necessity of load balancing   |
+| Top-2 directional            | Top-2, 8 experts                    | 10,000                          | Tests whether a second expert helps |
+| Seed runs                    | Dense, top-1 MoE, fixed token split | 10,000 each, seeds 42, 123, 456 | Section 7                           |
 
-All runs use `lr=5e-5`, cosine schedule, 10% warmup,<Sidenote id="schedule">**Warmup and cosine schedule:** the learning rate climbs linearly from zero over the first 10% of steps, then decays along half a cosine curve toward zero by the last step. Warmup keeps the first updates small while the optimizer's running estimates of gradient size are still unreliable.</Sidenote> `batch_size=2` with `grad_accum=4` (effective batch 8). All training ran on a single [PrimeIntellect](https://www.primeintellect.ai/) RTX 4090 24GB instance.
-
+All runs use `lr=5e-5`, cosine schedule, 10% warmup,<Sidenote id="schedule">**Warmup and cosine schedule:** the learning rate climbs linearly from zero over the first 10% of steps, then decays along half a cosine curve toward zero by the last step. Warmup keeps the first updates small while the optimizer's running estimates of gradient size are still unreliable.</Sidenote> `batch_size=2` with `grad_accum=4` (effective batch 8). Because warmup and decay scale with each run's step count, the 5,000-step dense run and the 2,000-step no-LB run decay faster than the 10,000-step runs. I ran the original 4 runs on [PrimeIntellect](https://www.primeintellect.ai/) RTX 4090 24GB instances, and later ran the 10,000-step dense run and the seed runs in section 7 on an L40S through [Modal](https://modal.com/).
 
 ## 4. Results
 
 ### Dense vs MoE
 
-![Evaluation loss over training for all four runs (left), and per-domain best evaluation loss comparison (right).](../../assets/research/expert-emergence-in-moe/training_curves.png)
+| Metric       | Dense, 5,000 steps | Dense, 10,000 steps | MoE (top-1) | Delta vs 10,000-step dense |
+| ------------ | ------------------ | ------------------- | ----------- | -------------------------- |
+| Eval loss    | 2.157              | 2.091               | 2.080       | -0.5%                      |
+| Eval LM loss | 2.157              | 2.091               | 2.069       | -1.0%                      |
+| Code loss    | 1.554              | 1.524               | 1.521       | -0.2%                      |
+| Math loss    | 2.023              | 1.821               | 1.740       | -4.4%                      |
+| Prose loss   | 3.485              | 3.523               | 3.541       | +0.5%                      |
+| Perplexity   | 8.64               | 8.09                | 7.91        | -2.2%                      |
 
-| Metric | Dense | MoE (top-1) | Delta |
-|--------|-------|-------------|-------|
-| Eval loss | 2.157 | 2.080 | -3.6% |
-| Code loss | 1.554 | 1.521 | -2.1% |
-| Math loss | 2.023 | 1.740 | -14.0% |
-| Prose loss | 3.485 | 3.541 | +1.6% |
-| Perplexity | 8.64 | 7.91 | -8.4% |
+The MoE's total eval loss includes the 2 auxiliary losses (0.011 at the end) and the dense model has none, so Eval LM loss is the direct comparison.
 
-The MoE model wins on aggregate loss by 3.6%. Math sees the largest improvement at 14% because its structured problem-rationale format gives experts something concrete to specialize on. Code improves modestly at 2.1%. Prose is the one domain where MoE loses: the dense model beats it by 1.6%.
+Against the 10,000-step dense run, the MoE is ahead by 0.5% on total eval loss, or 1.0% on LM loss alone. Math still sees the largest gain at 4.4%, although most of it sits on eval problems that share long word sequences with training problems ([section 6.6](#66-where-the-math-gain-sits)). Code barely moves at 0.2%. Prose is still the one domain where the MoE loses, and there the dense model is ahead by 0.5%.
 
-C4 web text is heterogeneous: news, forums, recipes, product descriptions, everything. There's no single "prose pattern" for an expert to latch onto. Math and code have learnable structural regularities; prose, at this scale, does not.
-
-> Note: These runs are not step-matched (5,000 dense vs 10,000 MoE), but the dense model had plateaued by step ~3,600, so additional steps would not have closed the gap.
+> Note: My first dense baseline stopped at 5,000 steps where its cosine learning rate had already decayed to near-zero. Once I reran it for 10,000 steps on the same schedule as the MoE, most of the original 3.6% gap against the 5,000-step baseline closed and the table above compares against that new run.
 
 ### Training Dynamics
 
-The MoE model crossed the dense baseline at step ~3,600 (36% of training). Both models plateaued around step 7,000-8,000, with the MoE eval loss settling at 2.080 and the dense at 2.157. The learning rate had decayed to near-zero by that point (cosine schedule), and the small dataset was fully memorized.
+![Eval LM loss every 200 steps for the 10,000-step dense run and the top-1 MoE.](../../assets/research/expert-emergence-in-moe/training_curves_dense10k.png)
 
-Load balance stayed healthy throughout the MoE main run: `lb_loss` started at 1.056 during warmup and settled to 1.011 by step 1,000, holding there for the remaining 9,000 steps. Z-loss converged from 4.3 at step 200 down to 0.99 by step 8,000, indicating the router logits stabilized completely.
+On LM loss (what the figure shows), the MoE stayed below the dense baseline at every eval from step 1,400 onward. On total eval loss, the crossover comes later (at step 2,600) because the auxiliary terms add to the MoE's number. Both models flattened after about step 8,000, with MoE LM loss settling at 2.069 (2.080 total) and dense at 2.091 as the cosine learning rate decayed to near-zero.
 
+Load balance stayed healthy throughout the MoE main run. `lb_loss` started at 1.056 during warmup and settled to 1.013 at step 1,000, and stayed near there for the remaining 9,000 steps. Z-loss fell from 4.3 at step 200 to 0.99 by step 9,800. Since all-zero logits already give `ln(8)^2 = 4.32` & routing stays nearly uniform the whole time (see Router Entropy), that drop mostly means all 8 logits shifted down together. That doesn't change which expert a token gets sent to, though.
 
-## 5. Expert Specialization
+## 5. Routing After Training
 
 ### Domain-Level Routing
 
-The central question: do the experts develop domain preferences?
+The central question was whether the experts would actually develop domain preferences or not.
 
-![Expert utilization fractions per domain across all four MoE layers. Uniform baseline is 0.125 (1/8 experts). Darker cells indicate higher utilization.](../../assets/research/expert-emergence-in-moe/expert_domain_heatmaps.png)
+![Expert share per domain in the 4 MoE layers, trained router (top) and an untrained router with the same seed, 42 (bottom). Uniform is 0.125 (1/8 experts). Darker cells mean more tokens.](../../assets/research/expert-emergence-in-moe/domain_routing_trained_vs_step0.png)
 
-Yes. The heatmaps show clear specialization patterns, especially in layers 8 and 10. In layer 10, expert 6 receives 0.260 of math tokens (vs the 0.125 uniform baseline), while getting only 0.075 of prose tokens. In layer 8, expert 4 gets 0.242 of math tokens but only 0.078 of code. Layer 8 shows some of the sharpest domain contrasts, while layer 11 stays more diffuse.
+At first glance, they did. In layer 10, expert 6 received 0.260 of math tokens (vs the 0.125 uniform baseline) while getting only 0.075 of prose tokens. In layer 8, expert 4 got 0.242 of math tokens but only 0.078 of code.
 
-The routing is not perfectly disjoint (no expert handles only one domain), but the preferences are unambiguous. This is what you'd expect: the load balancing loss prevents full monopolization, so experts develop preferences rather than exclusive territories.
+Once I checked an untrained router sitting on the same GPT-2 hidden states, however, it already split the domains unevenly. To compare the two directly, I measured domain information in bits to see how much knowing a token's expert narrows down its domain. That score is 0 when every domain gets routed the same way and 1.585 when each domain has its own experts. On seed 42 (the seed the training run used), the untrained router gets 0.136, 0.082, 0.114, and 0.260 bits in layers 8 to 11, and the trained router gets 0.070, 0.029, 0.070, and 0.027. So in every layer, the trained router is actually less domain-specific than an untrained router using the same seed. Heatmaps only show where tokens went and cannot show that training caused the split.
+
+I believe that is NOT because training erased the domain signal from the hidden states. When I ran fresh random gates on the trained model's hidden states, they still got 0.06 to 0.20 bits and stayed close to their plain GPT-2 range (0.05 to 0.20). In layers 9 to 11, the trained router uses less of that signal than a random gate does, but in layer 8 it lands in roughly the same range. Not yet dug into why for this. All of the tables for these checks are in section 6.
 
 ### Router Entropy
 
-![Per-layer router entropy over 10,000 training steps. Higher entropy means more uniform routing; lower entropy means sharper expert preferences.](../../assets/research/expert-emergence-in-moe/router_entropy_over_training.png)
+![Per-layer router entropy over 10,000 training steps. The maximum is ln(8) = 2.079. The y-axis covers only 2.03 to 2.08, so the drop from start to end is under 0.03 in every layer.](../../assets/research/expert-emergence-in-moe/router_entropy_over_training.png)
 
-Router entropy starts near the maximum (`ln(8) = 2.079`, representing uniform routing) and decreases over training as the router learns to make sharper decisions, moving from "send tokens everywhere equally" to "send this token to expert 4 specifically." The decline is steepest in the first 2,000 steps and plateaus by step 5,000, mirroring the eval loss convergence.
-
-Layers 9 and 10 show the lowest final entropy, meaning the router makes the sharpest per-token decisions in those layers. Layer 8 retains higher entropy: its router distributes probability more evenly across experts for any given token, even though the aggregate domain-level preferences are strong (as the heatmaps show). Per-token confidence and domain-level preference measure different things.
+Router entropy starts near the maximum (`ln(8) = 2.079`, uniform routing) and barely drops over training. Almost nothing happens in the first 2,000 steps, and most of the small decline comes after that. Layer 8 drops the most, by just 0.028 from step 0 to the end, and finishes with the lowest entropy (2.045) against 2.070 for layer 11. So, routing is sharpest in layer 8, but even there it stays close to uniform...
 
 ### Token-Level Routing
 
-Beyond domain-level patterns, I analyzed how the router handles different Python token types within the code domain.
+Beyond domain-level patterns, I thought it'd be fun to analyze how the router handles different Python token types within the code domain.
 
-![Routing patterns for Python token types (keywords, names, numbers, strings, operators, comments, other) across 8 experts in layer 9.](../../assets/research/expert-emergence-in-moe/token_type_routing_layer9.png)
+![Expert share per Python token type in the code eval files, in the 4 MoE layers. Trained router (top) and an untrained router with seed 42 (bottom).](../../assets/research/expert-emergence-in-moe/token_type_routing_trained_vs_step0.png)
 
-The router distinguishes between token types within the same domain. In layer 9, expert 0 handles 0.471 of NUMBER tokens and 0.429 of OP tokens, but only 0.125 of KEYWORDs. Expert 2 handles 0.447 of NAME tokens. The experts develop finer-grained preferences for syntactic roles, not just a coarse "this is code" distinction.
+In layer 9, expert 0 handles 0.471 of NUMBER tokens and 0.429 of OP tokens, but only 0.125 of KEYWORDs. Expert 2 handles 0.447 of NAME tokens.
 
-The analysis uses majority-vote mapping from BPE token spans to Python tokenizer categories,<Sidenote id="bpe">**BPE (byte-pair encoding):** GPT-2's tokenizer splits text into frequent subword pieces. Those pieces do not line up one to one with Python's own tokens: a name like `router_logits` can be several BPE pieces, and one piece can straddle a name and an operator. That mismatch is why a mapping step is needed.</Sidenote> running 200 code samples through the final model and accumulating expert assignments per token type.
+Again, most of this was already there before training. On 2 of 3 untrained seeds, a single expert in layer 9 already gets 44% or more of some token type and up to 51% of NAME tokens. Measured in bits across layers 8 to 11, the trained router gets 0.474, 0.324, 0.282 and 0.277. Random routers on the same hidden states (on either the trained model or plain GPT-2) get 0.15 to 0.27 in layer 8 and 0.14 to 0.33 in layers 9 to 11. So, that leaves only layer 8 clearly above random, and layer 9 sits right on the border. Out of everything I checked here, layer 8 is the only place where the router seems to have learned something the hidden states didn't already give it.
 
+The analysis uses majority-vote mapping from BPE token spans to Python tokenizer categories.<Sidenote id="bpe">**BPE (byte-pair encoding):** GPT-2's tokenizer splits text into frequent subword pieces. Those pieces do not line up one to one with Python's own tokens: a name like `router_logits` can be several BPE pieces, and one piece can straddle a name and an operator. That mismatch is the reason a mapping step is needed.</Sidenote> I ran the 134 code eval files through the final model and accumulated expert assignments for each token type.
 
-## 6. Ablations
+## 6. What Did Training Actually Change?
+
+<p class="research-caption">
+	<i>Added on 2026-12-27.</i>
+</p>
+
+After seeing those heatmaps, I wanted to make sure I wasn't fooling myself about what training had actually changed. Every check in this section runs straight on the saved `moe-main` model with no extra training. Each check tests what the model looks like when I strip out one piece of what was supposedly learned.
+
+All of the commands for these checks are in the [run-010 note](https://github.com/sumitdotml/moe-emergence/blob/main/docs/experiments/run-010-saved-model-controls.md).
+
+### 6.1 An Untrained Router
+
+First, I installed fresh MoE layers on pretrained GPT-2 with zero training and ran the exact same eval tokens through them. Seed 42 is the seed the training run used, and I added seeds 0 and 1 as 2 more starting points.
+
+| Domain information, bits | Layer 8 | Layer 9 | Layer 10 | Layer 11 |
+| ------------------------ | ------- | ------- | -------- | -------- |
+| Untrained, seed 42       | 0.136   | 0.082   | 0.114    | 0.260    |
+| Untrained, seed 0        | 0.097   | 0.070   | 0.069    | 0.170    |
+| Untrained, seed 1        | 0.096   | 0.093   | 0.097    | 0.153    |
+| Trained                  | 0.070   | 0.029   | 0.070    | 0.027    |
+
+The trained router sits below all 3 untrained routers in every layer except one. In layer 10, seed 0 gives 0.069 against the trained router's 0.070 which is the only exception.
+
+### 6.2 Random Experts
+
+Next, I wanted to check whether the 8 experts had actually diverged from each other, or if they had all learned roughly the same thing. I sent every token to a random expert in all 4 MoE layers across 3 random seeds.
+
+| Eval LM loss            | All                    | Code  | Math             | Prose          |
+| ----------------------- | ---------------------- | ----- | ---------------- | -------------- |
+| Learned routing         | 2.069                  | 1.521 | 1.740            | 3.541          |
+| Random routing, 3 seeds | 2.161 to 2.162 (+4.5%) | +2.3% | +14.4% to +14.5% | +0.0% to +0.1% |
+
+This hurt math and code a lot but prose barely moved. On prose, the experts are still basically interchangeable, yet on math and code they aren't. Still, experts trained under any fixed split would also get worse once the split gets scrambled, so this doesn't show that learning the router helped.
+
+### 6.3 One Expert for Every Token
+
+Since random routing hit math so hard, I wanted to see whether a single expert path carried math on its own. For each of the 8 indices, I routed every token to that same expert index across all 4 MoE layers.
+
+| Eval LM loss                 | All            | Code           | Math           | Prose          |
+| ---------------------------- | -------------- | -------------- | -------------- | -------------- |
+| Learned routing              | 2.069          | 1.521          | 1.740          | 3.541          |
+| One expert, range over the 8 | 2.154 to 2.173 | 1.551 to 1.562 | 1.955 to 2.026 | 3.537 to 3.552 |
+| Dense, 10,000 steps          | 2.091          | 1.524          | 1.821          | 3.523          |
+
+On math, all 8 single-expert paths landed between 1.955 and 2.026. Learned routing got 1.740 and the 10,000-step dense model got 1.821. So, every path was 12.4% to 16.4% worse than learned routing and also worse than dense. No 1 path through all 4 layers handles math on its own either. Sinc expert indices in different layers aren't linked to each other, I also tested all 32 layer-and-expert pairs 1 layer at a time. In each run, I forced every token in that layer to 1 expert and left the other 3 layers on learned routing. Math loss went up by 2.0% to 3.6% in every pair (1.7750 to 1.8035 against 1.7403) and prose stayed within about 0.1%, so no individual layer has 1 expert handling math on its own either.
+
+### 6.4 The Same Random Gates on 2 Models
+
+The untrained check in 6.1 sits on plain GPT-2, so I wanted to see whether training had wiped the domain signal out of the hidden states. To test this hypothesis, I ran the exact same 3 random gates over the router inputs of both the trained model and plain GPT-2. Those probe gates only record which expert they would pick - the model itself keeps routing as before.
+
+| Domain information, bits    | Layer 8        | Layer 9        | Layer 10       | Layer 11       |
+| --------------------------- | -------------- | -------------- | -------------- | -------------- |
+| Random gates, trained model | 0.069 to 0.112 | 0.060 to 0.198 | 0.110 to 0.136 | 0.137 to 0.160 |
+| Random gates, plain GPT-2   | 0.096 to 0.136 | 0.068 to 0.162 | 0.086 to 0.105 | 0.053 to 0.198 |
+| Trained router              | 0.070          | 0.029          | 0.070          | 0.027          |
+
+The hidden states separate the 3 domains about as cleanly after training as they did before. In layers 9 to 11, the trained router uses less of that signal than a random gate does. In layer 8, it lands right around what a random gate gives.
+
+### 6.5 Token Types
+
+I then ran the same comparison on Python token types across the code eval files and weighted all 6 token types equally.
+
+| Token-type information, bits                    | Layer 8        | Layer 9        | Layer 10       | Layer 11       |
+| ----------------------------------------------- | -------------- | -------------- | -------------- | -------------- |
+| Trained router                                  | 0.474          | 0.324          | 0.282          | 0.277          |
+| Random gates, trained model                     | 0.149 to 0.267 | 0.183 to 0.266 | 0.198 to 0.227 | 0.179 to 0.299 |
+| Untrained routers and random gates, plain GPT-2 | 0.152 to 0.270 | 0.143 to 0.300 | 0.176 to 0.319 | 0.177 to 0.327 |
+
+Layer 8 was the only one to clearly sit above what random routers give. Layer 9 is just above the highest random value (0.300), and layers 10 and 11 land inside the random range. I also checked whether layer 8 scores higher only because its router spreads tokens more evenly. This score can go higher when tokens are spread more evenly across experts. I don't believe that explains it here because the seed-42 random gate on the trained model spreads tokens just as evenly (2.77 bits out of a possible 3) and still only gets 0.180.
+
+### 6.6 Where the Math Gain Sits
+
+To see which math problems drove the MoE's lead, I counted how many 10-word sequences in each math eval problem also showed up in the math training text. I split the problems into 4 equal groups by that overlap and compared `moe-main` against the 10,000-step dense model in each group.
+
+| Overlap with training         | Problems | Dense  | MoE    | MoE vs dense |
+| ----------------------------- | -------- | ------ | ------ | ------------ |
+| Lowest quarter (0.00 to 0.16) | 343      | 2.1240 | 2.1123 | -0.5%        |
+| Second (0.16 to 0.43)         | 343      | 1.7739 | 1.6887 | -4.8%        |
+| Third (0.43 to 0.63)          | 343      | 1.6391 | 1.5324 | -6.5%        |
+| Highest (0.63 to 1.00)        | 343      | 1.7854 | 1.6802 | -5.9%        |
+
+The MoE beats dense on 85.5% of the 1,372 problems, so the gain is broad. Even so, it shrinks to 0.5% on the quarter that looks least like the training text, and the correlation between overlap and the MoE's per-problem lead is -0.39. No eval problem appears word for word in the training set. My best guess is that the extra parameters are memorizing MathQA templates. Not sure I can prove that from this check though... However, problems that share more text with the training set could also just be a different type of problem + the MoE might simply be better at that type.
+
+### What These Checks Leave Open
+
+As none of these checks trains a new model, they still leave 2 questions open. Firstly, the 0.5% lead over dense comes from 1 training run of each model. Would the MoE still come out ahead if I trained both again with different random seeds? Secondly, does the router need to learn anything at all? I could keep the same 8 experts and send each token to an expert by a fixed rule that never changes during training. Would the learned router still do better than that? I ran the training experiments in section 7 to test both.
+
+## 7. Three Seeds and a Fixed Split
+
+<p class="research-caption">
+	<i>Added on 2026-12-27.</i>
+</p>
+
+To answer those 2 questions, I needed actual training runs.
+
+I decided to train 3 models on the same train and eval split across seeds 42, 123, and 456 for 10,000 steps each on an L40S. The first is the dense baseline, and the second is the top-1 MoE from section 4. For the third, I replaced the router with a fixed split by token ID following <Cite id="roller2021" authors="Roller et al." year={2021} narrative />. The split assigns every token ID to 1 of the 8 experts for good, and it is balanced so each expert gets 12.5% of the training tokens. Each of the 4 layers gets its own split, and nothing in it is learned. That gives it 256,667,904 parameters against 256,692,480 for the learned-router MoE.
+
+Before launching, I fixed how seeds worked in the training script. In the earlier runs, 1 seed controlled both the train/eval split + training randomness, and the dense and MoE runs on seed 42 saw different batches in a different order. Here, I kept the data split fixed and gave the train loader its own seeded generator. That changes batch order on seed 42 too, so I reran seed 42 from scratch and its numbers won't match sections 4 to 6 to the last digit.
+
+I also fixed the decision rule before running anything. Because total loss includes the balancing terms only for the learned-router MoE, the main metric is LM loss at step 9,800. I only count one model as ahead of another if it is lower on all 3 seeds, the mean difference is at least 0.5% (2.0% for math alone), and the mean difference is at least twice the standard deviation of the 3 differences. Otherwise, there is no winner.
+
+![Eval LM loss and math eval loss at step 9,800 for the 9 seed runs, 1 dot per seed.](../../assets/research/expert-emergence-in-moe/seed_runs_step9800.png)
+
+All 3 comparisons cleared that rule. The learned-router MoE beats dense on all 3 seeds by 0.96% on average (SD 0.0001 nats), so the lead over dense holds up across seeds.<Sidenote id="nats">**Nats:** the unit of every loss number in this report. The loss is a cross-entropy computed with the natural logarithm, so a loss of 2.069 means 2.069 nats per token.</Sidenote> But the fixed token split beats both of them on all 3 seeds. On average, it lands 0.66% below the learned router and 1.62% below dense. In this setup (pretrained GPT-2, MoE in layers 8 to 11, top-1 routing, 8 experts) and for this one fixed split, a model with 8 experts per layer & no learned routing beats both dense and the learned router.
+
+Full details are in the [run-009 note](https://github.com/sumitdotml/moe-emergence/blob/main/docs/experiments/run-009-seed-runs.md), the rule is in [decision 014](https://github.com/sumitdotml/moe-emergence/blob/main/docs/decisions/014-seed-runs-and-decision-rule.md), and [`scripts/seed_run_summary.py`](https://github.com/sumitdotml/moe-emergence/blob/main/scripts/seed_run_summary.py) prints every table below.
+
+### Per-Seed Results
+
+| Eval LM loss, step 9,800 | Seed 42 | Seed 123 | Seed 456 | Mean   |
+| ------------------------ | ------- | -------- | -------- | ------ |
+| Dense                    | 2.0898  | 2.0901   | 2.0902   | 2.0900 |
+| MoE, learned router      | 2.0695  | 2.0701   | 2.0700   | 2.0699 |
+| MoE, fixed token split   | 2.0565  | 2.0561   | 2.0560   | 2.0562 |
+
+| Eval loss (LM loss plus balancing terms), step 9,800 | Seed 42 | Seed 123 | Seed 456 | Mean   |
+| ---------------------------------------------------- | ------- | -------- | -------- | ------ |
+| Dense                                                | 2.0898  | 2.0901   | 2.0902   | 2.0900 |
+| MoE, learned router                                  | 2.0806  | 2.0812   | 2.0810   | 2.0810 |
+| MoE, fixed token split                               | 2.0565  | 2.0561   | 2.0560   | 2.0562 |
+
+| Code, step 9,800       | Seed 42 | Seed 123 | Seed 456 | Mean   |
+| ---------------------- | ------- | -------- | -------- | ------ |
+| Dense                  | 1.5223  | 1.5227   | 1.5224   | 1.5225 |
+| MoE, learned router    | 1.5204  | 1.5211   | 1.5212   | 1.5209 |
+| MoE, fixed token split | 1.5207  | 1.5199   | 1.5199   | 1.5201 |
+
+| Math, step 9,800       | Seed 42 | Seed 123 | Seed 456 | Mean   |
+| ---------------------- | ------- | -------- | -------- | ------ |
+| Dense                  | 1.8209  | 1.8215   | 1.8212   | 1.8212 |
+| MoE, learned router    | 1.7417  | 1.7420   | 1.7421   | 1.7420 |
+| MoE, fixed token split | 1.6766  | 1.6763   | 1.6765   | 1.6765 |
+
+| Prose, step 9,800      | Seed 42 | Seed 123 | Seed 456 | Mean   |
+| ---------------------- | ------- | -------- | -------- | ------ |
+| Dense                  | 3.5236  | 3.5234   | 3.5247   | 3.5239 |
+| MoE, learned router    | 3.5434  | 3.5440   | 3.5433   | 3.5436 |
+| MoE, fixed token split | 3.5720  | 3.5718   | 3.5714   | 3.5718 |
+
+Before running seeds 123 and 456, I checked that the new seed 42 runs landed within 0.02 nats of the earlier runs. Both passed comfortably.
+
+| Seed 42 check     | New run | Earlier run      | Difference | Within 0.02? |
+| ----------------- | ------- | ---------------- | ---------- | ------------ |
+| Dense, eval loss  | 2.0898  | 2.0906 (run-008) | -0.0008    | Yes          |
+| MoE, eval LM loss | 2.0695  | 2.0687 (run-005) | +0.0008    | Yes          |
+
+### Paired Differences and the Rule
+
+All differences below are in nats. Each percentage is the mean difference divided by the second model's mean loss and SD is the sample standard deviation of the 3 differences.
+
+| Comparison (LM loss)          | Seed 42 | Seed 123 | Seed 456 | Mean             | SD     | Lower on all 3?   | Mean at least 0.5%? | Mean at least 2 SD? | Result                       |
+| ----------------------------- | ------- | -------- | -------- | ---------------- | ------ | ----------------- | ------------------- | ------------------- | ---------------------------- |
+| Learned MoE minus dense       | -0.0202 | -0.0200  | -0.0202  | -0.0202 (-0.96%) | 0.0001 | Yes, first model  | Yes                 | Yes                 | MoE, learned router ahead    |
+| Learned MoE minus fixed split | +0.0130 | +0.0140  | +0.0139  | +0.0136 (+0.66%) | 0.0006 | Yes, second model | Yes                 | Yes                 | MoE, fixed token split ahead |
+| Fixed split minus dense       | -0.0332 | -0.0340  | -0.0341  | -0.0338 (-1.62%) | 0.0005 | Yes, first model  | Yes                 | Yes                 | MoE, fixed token split ahead |
+
+| Comparison (math loss)        | Seed 42 | Seed 123 | Seed 456 | Mean             | SD     | Lower on all 3?   | Mean at least 2.0%? | Mean at least 2 SD? | Result                       |
+| ----------------------------- | ------- | -------- | -------- | ---------------- | ------ | ----------------- | ------------------- | ------------------- | ---------------------------- |
+| Learned MoE minus dense       | -0.0792 | -0.0795  | -0.0791  | -0.0792 (-4.35%) | 0.0002 | Yes, first model  | Yes                 | Yes                 | MoE, learned router ahead    |
+| Learned MoE minus fixed split | +0.0651 | +0.0657  | +0.0656  | +0.0655 (+3.91%) | 0.0003 | Yes, second model | Yes                 | Yes                 | MoE, fixed token split ahead |
+| Fixed split minus dense       | -0.1443 | -0.1452  | -0.1446  | -0.1447 (-7.95%) | 0.0004 | Yes, first model  | Yes                 | Yes                 | MoE, fixed token split ahead |
+
+Every comparison passes all 3 conditions on both LM loss & math. Code stays within 0.003 nats across the 3 models but prose gets worse than dense by 0.56% for the learned router + 1.36% for the fixed split.
+
+### What These Runs Do Not Show
+
+- They don't tell me why the fixed split wins. The 2 MoE setups differ in more than learned routing alone. Along with keeping fixed assignments throughout training, the fixed split has no load-balancing loss, no z-loss, and no router noise.
+- They don't separate routing from parameter count. Both MoE models have 2.06 times as many parameters as dense, and I didn't train a same-size dense baseline here.
+- They don't measure how much the numbers would move on a fresh eval sample. All 9 runs share 1 eval set, so the SD only captures training-side noise.
+- The 3 seeds are not 3 fully independent experiments. Every run starts from the same pretrained GPT-2, and the seed only changes the randomness of training itself (batch order, dropout, router and expert noise, and the token-ID split).
+
+## 8. Ablations
 
 ### Without Load Balancing
 
-The no-LB ablation removes the load balancing loss (`lb_coef = 0.0`) while keeping z-loss on (`z_coef = 0.001`). Is load balancing necessary, or will the router distribute tokens naturally?
+I wanted to see whether the router would keep tokens spread across experts on its own. Thus, for the no-LB run, I turned the load balancing loss off (`lb_coef = 0.0`) and left z-loss on (`z_coef = 0.001`). I also turned router noise off (`noise_std = 0.0` against 0.1 in the main run) so the noise wouldn't interfere with what I was measuring.
 
-![Expert utilization with load balancing (left) vs without (right) in layer 9. With LB, all 8 experts share tokens roughly equally. Without LB, a single expert dominates.](../../assets/research/expert-emergence-in-moe/collapse_comparison_layer9.png)
+![Expert utilization with load balancing (left) vs without (right) in layer 9. With LB, all 8 experts share tokens roughly equally. Without LB, a single expert dominates. The no-LB run also had router noise off.](../../assets/research/expert-emergence-in-moe/collapse_comparison_layer9.png)
 
-Expert collapse happened fast. The first warning fired at step 100 (expert 5 in layer 11 handling 62.5% of tokens). By step 500, expert 1 in layer 9 had captured 73.6% of all tokens, triggering automatic early stopping.
+Expert collapse happened fast. I saw the first warning at step 100 (expert 5 in layer 11 handling 62.5% of tokens). By step 500, expert 1 in layer 9 had captured 73.6% of all tokens and triggered automatic early stopping.
 
 ![Expert utilization trajectory over steps 100-500 without load balancing. Expert 1 (dominant, bold line) steadily absorbs tokens from other experts.](../../assets/research/expert-emergence-in-moe/collapse_trajectory_layer9.png)
 
-The trajectory shows a classic collapse pattern: one expert begins with a slight advantage, the router reinforces that advantage by sending it more tokens, and the positive feedback loop accelerates until a single expert monopolizes the layer.
+The trajectory shows a pretty classic collapse pattern where expert 1 in layer 9 already starts ahead with 37% of logged tokens at step 0 and the router in turn reinforces that lead by sending it more tokens.
 
-The no-LB model actually had *lower* LM loss than the MoE main run at step 400 (2.378 vs 2.493). Collapsing onto fewer experts can temporarily help optimization because the router doesn't need to learn distributed specialization. But this comes at the cost of dead experts and lost capacity.
+The no-LB model actually had _lower_ LM loss than the MoE main run at step 400 (2.378 vs 2.479), but of course, that wouldn't necessarily mean collapse helped optimization. Since the no-LB run used a shorter 2,000-step schedule, its learning rate at step 400 was higher (4.85e-5 vs 2.01e-5) and it had accumulated 3.7 times the learning rate up to that point. The main run reached that same cumulative LR around step 773 (LM loss 2.369 at step 800), so the step-400 gap may just be the schedule.
 
-Z-loss alone does not prevent collapse. It stabilizes the *magnitude* of router logits but has no mechanism to encourage balanced *distribution*. Of the two auxiliary losses, only lb_loss prevents collapse.
+Z-loss alone did not prevent the collapse either. It stabilized the _magnitude_ of router logits but had no mechanism to encourage balanced _distribution_. This run turned off load balancing and router noise together, so it can't say which of the 2 would have been enough to prevent collapse.
 
 ### Top-2 vs Top-1
 
-The top-2 run routes each token to two experts with soft-weighted combination, doubling per-token expert compute. The main hypothesis: maybe two experts would help on prose, where top-1 routing struggles.
+The top-2 run routes each token to 2 experts with a soft-weighted combination and doubles per-token expert compute. Top-1 routing struggles on prose, so my main hypothesis was that 2 experts might help there.
 
-| Metric | Top-1 | Top-2 | Delta |
-|--------|-------|-------|-------|
-| Eval loss | 2.080 | 2.077 | -0.14% |
-| Code loss | 1.521 | 1.518 | -0.19% |
-| Math loss | 1.740 | 1.734 | -0.39% |
+| Metric     | Top-1 | Top-2 | Delta  |
+| ---------- | ----- | ----- | ------ |
+| Eval loss  | 2.080 | 2.077 | -0.14% |
+| Code loss  | 1.521 | 1.518 | -0.19% |
+| Math loss  | 1.740 | 1.734 | -0.39% |
 | Prose loss | 3.541 | 3.540 | -0.03% |
-| lb_loss | 1.012 | 1.048 | +3.6% |
+| lb_loss    | 1.012 | 1.048 | +3.6%  |
 
-The improvement is 0.14%, consistent across 50 eval checkpoints but practically negligible. Math sees the largest (still tiny) gain at 0.39%. Prose barely moved at 0.03%.
+Top-2 sits lower at 48 of 49 eval checkpoints on this 1 run (only by 0.14% though). Math had the largest (still tiny) gain at 0.39%, prose barely moved though (only 0.03%).
 
-This aligns with the Switch Transformer finding <Cite id="fedus2022" authors="Fedus et al." year={2022} />: top-1 routing captures most of the MoE benefit. The additional expert path adds compute without meaningfully improving expressiveness at this scale.
+With 1 seed, I don't think I can separate a 0.14% gap from noise. Which is why I can't necessarily say from this run whether top-2 helps or not.
 
-## 7. Limitations
+## 9. What I Did Not Run, and Why
 
-**1.** GPT-2 small with 8 experts is far from production MoE systems like Mixtral <Cite id="jiang2024" authors="Jiang et al." year={2024} /> or Switch-C. Specialization patterns at this scale may not transfer to models with hundreds of experts.
+<p class="research-caption">
+	<i>Added on 2026-12-27.</i>
+</p>
 
-**2.** Code, math, and prose are intentionally distinct. A harder test would be closely related domains (e.g., Python vs JavaScript, or algebra vs geometry) where the router needs to make finer distinctions.
+I was working with a small personal GPU budget here, so I had to pick the runs that actually answered the open questions. I decided to put that budget into the 9 runs in section 7 and leave the rest out.
 
-**3.** C4 was the wrong dataset for demonstrating prose specialization. I chose it over WikiText-103 to avoid encyclopedic bias ([decision 010](https://github.com/sumitdotml/moe-emergence/blob/main/docs/decisions/010-dataset-choices.md)), but C4's topic distribution (47% general web content, 14.5% commerce, 12% tech, and dozens of smaller categories) is too diffuse for any expert to specialize on. This showed up immediately in training: prose loss barely moved after step 1,000 and the MoE model never caught the dense baseline on this domain. A narrower corpus with structural regularity (literary fiction, scientific abstracts, news articles) would have given the router patterns to exploit, the way MathQA's problem-rationale format did for math.
+| Run                                          | Why I left it out                                                                                                                                                                                                                                                                              |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| More seeds for top-2                         | Top-2 was 0.14% (0.003 nats) ahead of top-1 on 1 seed. A gap that small would take far more than 3 seeds to separate from noise, and top-2 also runs 2 experts per token, so it costs more compute and also changes the routing.                                                               |
+| A random expert on every training step       | Every expert would see roughly the same mix of tokens and drift toward the same weights. That behaves close to the dense model and can't tell routing apart from parameter count.                                                                                                              |
+| A router frozen at its starting weights      | An untrained router starts unbalanced, and with the straight-through estimator, gradients still flow through it into the earlier layers. The fixed token-ID split avoids both.                                                                                                                 |
+| MoE in all 12 layers                         | That puts total parameters at 521M against 124M, so it widens the parameter gap instead of controlling for it.                                                                                                                                                                                 |
+| A dense model with 257M parameters           | The extra weights would have no pretrained start, so it would stop being a fine-tuned GPT-2. The fixed split matches parameter count between the 2 MoE setups without leaving pretrained GPT-2, though I'd admit that a same-size dense model is still the missing control against dense here. |
+| More seeds without load balancing            | The collapse by step 500 is far larger than any seed spread I saw here, so it stays a 1-seed result.                                                                                                                                                                                           |
+| More data, more domains, a larger base model | Out of scope for a correction.                                                                                                                                                                                                                                                                 |
 
-**4.** The dense baseline ran for 5,000 steps; MoE runs went to 10,000. The dense model had plateaued, but a perfectly controlled comparison would use identical step counts.
+## 10. Limitations
 
-**5.** 10MB per domain, ~6 epochs of training. Larger datasets might reveal different specialization patterns or extend the region where MoE has an advantage.
+1. GPT-2 small with 8 experts is far from production MoE systems like Mixtral <Cite id="jiang2024" authors="Jiang et al." year={2024} /> or Switch-C. Routing patterns at this scale may not transfer to models with hundreds of experts.
 
-**6.** Production MoE systems use a capacity factor to limit how many tokens each expert handles per batch, preventing overflow. I skipped this since the dataset is small enough that overflow wasn't a practical issue.
+2. Code, math and prose are intentionally distinct. A harder test would be closely related domains (e.g., Python vs JavaScript, or algebra vs geometry) where the router needs to make finer distinctions.
 
-## 8. Conclusion
+3. Prose barely moved in any run. Since GPT-2 was already pretrained on web text, C4 may not have had much left to teach it. Prose eval loss got slightly worse over training in both the MoE and the 10,000-step dense run. I can't tell from these runs whether a narrower prose corpus would behave any differently.
 
-Expert specialization emerges reliably at small scale when the training data has domain structure. The MoE model's 14% improvement on math shows that structured, pattern-rich domains benefit most from expert routing. Prose -- heterogeneous web text with no dominant structure -- doesn't benefit, and actually regresses slightly.
+4. My first dense baseline ran for 5,000 steps while the MoE runs went to 10,000. Once I reran dense for 10,000 steps on the same schedule, the MoE's lead on total eval loss dropped from 3.6% to 0.5%. That 10,000-step dense run trained on an L40S and the original MoE trained on an RTX 4090. I haven't measured how much the GPU difference alone moves the loss here.
 
-The load balancing loss is essential. Without it, expert collapse happens within hundreds of steps, and z-loss alone doesn't help. Top-1 routing is sufficient: a second expert per token doubles the compute without moving the loss.
+5. 10MB per domain, ~6 epochs of training. Larger datasets might reveal different routing patterns or extend the region where MoE has an advantage. MathQA problems are fairly templated. The math gain is much larger on eval problems that share long word sequences with training ones ([section 6.6](#66-where-the-math-gain-sits)), so part of it may just be memorized templates.
 
-All training artifacts (checkpoints, metrics, W&B logs) and the analysis code are available in the [project repository](https://github.com/sumitdotml/moe-emergence). Models are on [HuggingFace](https://huggingface.co/sumitdotml/moe-emergence).
+6. Production MoE systems use a capacity factor to limit how many tokens each expert handles per batch and prevent overflow. I skipped this since the dataset is small enough that overflow wasn't a practical issue.
 
+7. Everything outside section 7 comes from 1 seed (42), and the MoE has 257M parameters against 124M for the dense model at about the same compute per token. Section 7 confirms the lead over dense holds across 3 seeds, but without a dense model of the same size, none of these runs can separate routing from the extra parameters. All 9 seed runs also share 1 eval set.
+
+8. Every check in section 6 runs on the single saved `moe-main` model. They show how that model behaves without training new runs, so they don't settle how learned routing behaves in general.
+
+9. The fixed-split result holds only for this setup (pretrained GPT-2, MoE in layers 8 to 11, top-1 routing, 8 experts) and this 1 fixed split. Even though it puts the single-space token (10.42% of training tokens) almost alone on 1 expert in each layer, it still beat the learned router on all 3 seeds. I didn't test other fixed splits, other architectures, or other routing recipes here, so I can't say whether it holds outside this setup.
+
+## 11. Conclusion
+
+I started this project hoping to watch experts specialize by domain and that's not what happened. An untrained router already splits code, math and prose about as much as the trained one does (or more). The domain signal is still in the trained model's hidden states, but in layers 9 to 11, the trained router uses less of it than a random gate would. Token-type routing in code was mostly there before training too and only layer 8 ends up clearly above random.
+
+The experts themselves did change during training. By the end, the 8 experts in a layer were no longer the same on math and code. When I sent every token to a random expert instead of the one the router picked, math loss went up by 14%.
+
+The MoE also ended up ahead of the dense model. Both were trained for the same 10,000 steps on 3 training seeds, and the MoE's LM loss came out 0.96% lower. That gain came from math while prose got slightly worse. In the original run, most of the math gain was on eval problems that share long word sequences with the training text.
+
+However, I believe that lead does not need a learned router. In this setup (pretrained GPT-2, MoE in layers 8 to 11, top-1, 8 experts), a fixed token-ID split that learns nothing beat both models. It landed 1.62% below dense and 0.66% below the learned router. I also still can't tell how much of the lead comes from routing and how much from the MoE's extra parameters.
+
+Routing did not stay balanced by default. With load balancing and router noise both off, 1 expert took 73.6% of layer 9's tokens within 500 steps. On 1 seed, top-2 routing moved eval loss by 0.14% and I can't separate that from noise.
+
+If I were starting this over, I would check the untrained router before training a single step.
+
+The code, run notes and analysis scripts are in the [project repository](https://github.com/sumitdotml/moe-emergence). The final model, config and metrics of every run are on [HuggingFace](https://huggingface.co/sumitdotml/moe-emergence). [W&B](https://wandb.ai/sumit-ml/moe-emergence) has logs for the original 4 runs only, since the 10 later runs logged offline.
 
 ## References
 
-<Ref id="jacobs1991"
-  authors="Jacobs, R. A., Jordan, M. I., Nowlan, S. J., and Hinton, G. E."
-  year={1991}
-  title="Adaptive mixtures of local experts"
-  venue="Neural Computation"
-  volume="3(1)"
-  pages="79-87"
-  url="https://doi.org/10.1162/neco.1991.3.1.79" />
+<Ref
+	id="jacobs1991"
+	authors="Jacobs, R. A., Jordan, M. I., Nowlan, S. J., and Hinton, G. E."
+	year={1991}
+	title="Adaptive mixtures of local experts"
+	venue="Neural Computation"
+	volume="3(1)"
+	pages="79-87"
+	url="https://doi.org/10.1162/neco.1991.3.1.79"
+/>
 
-<Ref id="shazeer2017"
-  authors="Shazeer, N., Mirhoseini, A., Maziarz, K., Davis, A., Le, Q., Hinton, G., and Dean, J."
-  year={2017}
-  title="Outrageously large neural networks: The sparsely-gated mixture-of-experts layer"
-  arxiv="1701.06538" />
+<Ref
+	id="shazeer2017"
+	authors="Shazeer, N., Mirhoseini, A., Maziarz, K., Davis, A., Le, Q., Hinton, G., and Dean, J."
+	year={2017}
+	title="Outrageously large neural networks: The sparsely-gated mixture-of-experts layer"
+	arxiv="1701.06538"
+/>
 
-<Ref id="fedus2022"
-  authors="Fedus, W., Zoph, B., and Shazeer, N."
-  year={2022}
-  title="Switch Transformers: Scaling to trillion parameter models with simple and efficient sparsity"
-  venue="Journal of Machine Learning Research"
-  volume="23(120)"
-  pages="1-39"
-  url="https://jmlr.org/papers/v23/21-0998.html" />
+<Ref
+	id="fedus2022"
+	authors="Fedus, W., Zoph, B., and Shazeer, N."
+	year={2022}
+	title="Switch Transformers: Scaling to trillion parameter models with simple and efficient sparsity"
+	venue="Journal of Machine Learning Research"
+	volume="23(120)"
+	pages="1-39"
+	url="https://jmlr.org/papers/v23/21-0998.html"
+/>
 
-<Ref id="zoph2022"
-  authors="Zoph, B., Bello, I., Kumar, S., Du, N., Huang, Y., Dean, J., Shazeer, N., and Fedus, W."
-  year={2022}
-  title="ST-MoE: Designing stable and transferable sparse expert models"
-  arxiv="2202.08906" />
+<Ref
+	id="zoph2022"
+	authors="Zoph, B., Bello, I., Kumar, S., Du, N., Huang, Y., Dean, J., Shazeer, N., and Fedus, W."
+	year={2022}
+	title="ST-MoE: Designing stable and transferable sparse expert models"
+	arxiv="2202.08906"
+/>
 
-<Ref id="jiang2024"
-  authors="Jiang, A. Q., Sablayrolles, A., Roux, A., Mensch, A., Savary, B., Bamford, C., Chaplot, D. S., de las Casas, D., Hanna, E. B., Bressand, F., Lenber, G., Bour, G., Lample, G., Lavaud, L. R., Saulnier, L., Lachaux, M.-A., Stock, P., Subramanian, S., Yang, S., Antoniak, S., Le Scao, T., Gerber, T., Vayer, T., Roux, T., Lavril, T., and El Sayed, W."
-  year={2024}
-  title="Mixtral of Experts"
-  arxiv="2401.04088" />
+<Ref
+	id="jiang2024"
+	authors="Jiang, A. Q., Sablayrolles, A., Roux, A., Mensch, A., Savary, B., Bamford, C., Chaplot, D. S., de las Casas, D., Hanna, E. B., Bressand, F., Lenber, G., Bour, G., Lample, G., Lavaud, L. R., Saulnier, L., Lachaux, M.-A., Stock, P., Subramanian, S., Yang, S., Antoniak, S., Le Scao, T., Gerber, T., Vayer, T., Roux, T., Lavril, T., and El Sayed, W."
+	year={2024}
+	title="Mixtral of Experts"
+	arxiv="2401.04088"
+/>
 
-<Ref id="radford2019"
-  authors="Radford, A., Wu, J., Child, R., Luan, D., Amodei, D., and Sutskever, I."
-  year={2019}
-  title="Language models are unsupervised multitask learners"
-  url="https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf" />
+<Ref
+	id="radford2019"
+	authors="Radford, A., Wu, J., Child, R., Luan, D., Amodei, D., and Sutskever, I."
+	year={2019}
+	title="Language models are unsupervised multitask learners"
+	url="https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf"
+/>
 
-<Ref id="bengio2013"
-  authors="Bengio, Y., Léonard, N., and Courville, A."
-  year={2013}
-  title="Estimating or propagating gradients through stochastic neurons for conditional computation"
-  arxiv="1308.3432" />
+<Ref
+	id="bengio2013"
+	authors="Bengio, Y., Léonard, N., and Courville, A."
+	year={2013}
+	title="Estimating or propagating gradients through stochastic neurons for conditional computation"
+	arxiv="1308.3432"
+/>
 
-<Ref id="amini2019"
-  authors="Amini, A., Gabriel, S., Lin, P., Koncel-Kedziorski, R., Choi, Y., and Hajishirzi, H."
-  year={2019}
-  title="MathQA: Towards interpretable math word problem solving with operation-based formalisms"
-  venue="NAACL"
-  url="https://aclanthology.org/N19-1245/" />
+<Ref
+	id="roller2021"
+	authors="Roller, S., Sukhbaatar, S., Szlam, A., and Weston, J."
+	year={2021}
+	title="Hash layers for large sparse models"
+	venue="NeurIPS"
+	arxiv="2106.04426"
+/>
 
-<Ref id="raffel2020"
-  authors="Raffel, C., Shazeer, N., Roberts, A., Lee, K., Narain, S., Matena, M., Zhou, Y., Li, W., and Liu, P. J."
-  year={2020}
-  title="Exploring the limits of transfer learning with a unified text-to-text transformer"
-  venue="Journal of Machine Learning Research"
-  volume="21(140)"
-  pages="1-67"
-  url="https://jmlr.org/papers/v21/20-074.html" />
+<Ref
+	id="amini2019"
+	authors="Amini, A., Gabriel, S., Lin, P., Koncel-Kedziorski, R., Choi, Y., and Hajishirzi, H."
+	year={2019}
+	title="MathQA: Towards interpretable math word problem solving with operation-based formalisms"
+	venue="NAACL"
+	url="https://aclanthology.org/N19-1245/"
+/>
 
+<Ref
+	id="raffel2020"
+	authors="Raffel, C., Shazeer, N., Roberts, A., Lee, K., Narain, S., Matena, M., Zhou, Y., Li, W., and Liu, P. J."
+	year={2020}
+	title="Exploring the limits of transfer learning with a unified text-to-text transformer"
+	venue="Journal of Machine Learning Research"
+	volume="21(140)"
+	pages="1-67"
+	url="https://jmlr.org/papers/v21/20-074.html"
+/>
 
 ## Appendix: Design Decisions
 
@@ -285,7 +516,6 @@ Three design choices shaped this project. Full decision records with alternative
 
 **GPT-2 as base model.** The goal is observing MoE routing behavior, not pushing performance. GPT-2 small is thoroughly documented, has stable HuggingFace integration, and fits within an $80 GPU budget. Its simplicity (no RoPE, no GQA, standard LayerNorm) means any observed effects can be attributed to the MoE routing rather than architectural quirks. More modern alternatives (Pythia-160M, custom Llama-style) were considered but added complexity without clear benefit for a pedagogical study.
 
-**MoE in the last 4 layers.** Early Transformer layers tend to learn generic features (syntax, common patterns), while later layers learn more semantic, domain-specific features. Replacing all 12 layers with MoE would cost ~3x the compute and make it harder to interpret whether specialization reflects domain structure or just low-level token statistics. Layers 8-11 are where domain-specific routing is most meaningful, and the compute savings left budget for ablations.
+**MoE in the last 4 layers.** Early Transformer layers tend to learn generic features (syntax, common patterns), and later layers learn more semantic, domain-specific features. Replacing all 12 layers with MoE would push total parameters to 521M against 124M for the dense model, but each token would still pass through about 124M of them. It would also make it harder to interpret whether specialization reflects domain structure or just low-level token statistics. Layers 8-11 are where I expected domain-specific routing to show up.
 
 **Warm-start via deepcopy.** Each expert starts as an exact copy of the pretrained MLP, plus tiny Gaussian noise (`std = param.std() * 1e-3`) for symmetry breaking. This means the model works identically at step 0 and experts diverge from a known baseline. Random initialization would break pretrained representations and confound "learning to specialize" with "learning to function at all." The noise scale matters: using `param.norm()` instead of `param.std()` would corrupt weights because the norm sums over millions of elements.
-
