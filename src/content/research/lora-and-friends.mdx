@@ -16,6 +16,9 @@ keywords:
   - "math fine-tuning"
   - "target modules"
 draft: false
+revisions:
+  - date: 2026-12-26
+    note: "Added the Section 5.1 scoring correction and limitations on the 512-token limit and seeds."
 ---
 
 import Cite from "../../components/research/Cite.astro";
@@ -24,7 +27,7 @@ import Sidenote from "../../components/research/Sidenote.astro";
 
 ## TL;DR
 
-This experiment fine-tuned `Qwen3-8B` <Cite id="qwen3" authors="Yang et al." year={2025} /> on a math SFT dataset derived from `nvidia/OpenMathInstruct-2` <Cite id="openmathinstruct2" authors="Toshniwal et al." year={2024} /> and compared two LoRA <Cite id="lora" authors="Hu et al." year={2021} /> adapter scopes on GSM8K <Cite id="gsm8k" authors="Cobbe et al." year={2021} />. Attention-only LoRA reached mean GSM8K accuracy `0.9055` across `N=3` seeds, while all-layer LoRA reached `0.9009`. The `0.455` percentage-point gap favors attention-only in this run set, but it is below the frozen `0.01` accuracy threshold for a winner claim that I had set in advance. I read this as a local result rather than a general rule, and as motivation for studying when narrower adapters are enough versus when broader adaptation is worth the extra size.
+This experiment fine-tuned `Qwen3-8B` <Cite id="qwen3" authors="Yang et al." year={2025} /> on a math SFT dataset derived from `nvidia/OpenMathInstruct-2` <Cite id="openmathinstruct2" authors="Toshniwal et al." year={2024} /> and compared two LoRA <Cite id="lora" authors="Hu et al." year={2021} /> adapter scopes on GSM8K <Cite id="gsm8k" authors="Cobbe et al." year={2021} />. Attention-only LoRA reached mean GSM8K accuracy `0.9055` across `N=3` seeds, while all-layer LoRA reached `0.9009`. The `0.455` percentage-point gap favors attention-only in this run set, but it is below the frozen `0.01` accuracy threshold for a winner claim that I had set in advance. When compared as numbers, the untouched baseline sits slightly above both adapters (see [Scoring correction](#51-scoring-correction)). I read this as a local result rather than a general rule, and as motivation for studying when narrower adapters are enough versus when broader adaptation is worth the extra size.
 
 **Published artifacts.**
 
@@ -94,7 +97,7 @@ The GSM8K overlap check used the `openai/gsm8k` `main` test split and compared t
 
 ### 3.5 GSM8K evaluation contract
 
-GSM8K evaluation used the `1,319`-example test split. Decoding was greedy with temperature `0`,<Sidenote id="greedy">**Greedy decoding:** at every step the model emits its single most likely next token instead of sampling one. Re-running the same adapter on the same prompt gives the same answer, apart from rare numerical differences on GPUs.</Sidenote> `max_new_tokens=512`, no fallback answer extractor, and exact match after boxed-answer extraction and normalization. If a model did not emit a parseable boxed answer, the example was scored incorrect.
+GSM8K evaluation used the `1,319`-example test split. Decoding was greedy with temperature `0`,<Sidenote id="greedy">**Greedy decoding:** at every step the model emits its single most likely next token instead of sampling one. Re-running the same model on the same prompt should give the same output, though the wording can still change. When I reran the first `32` examples on the baseline at concurrency `8`, `16`, and `32`, the text matched the main run on `27`, `10`, and `12` items, while whether each answer was right as a number never changed.</Sidenote> `max_new_tokens=512`, no fallback answer extractor, and exact match after boxed-answer extraction and normalization. If a model did not emit a parseable boxed answer, the example was scored incorrect. I evaluated the baseline at concurrency `4` and the adapters at `16`.
 
 ## 4. Training Setup
 
@@ -171,7 +174,7 @@ I regraded the same retained predictions by numeric value and did not rerun any 
 
 _Table 2. The same retained predictions under the frozen rule and compared as numbers._
 
-This means the `+6.015` and `+5.560` gains in Table 1 mostly reflect answer formatting, so I do not read them as a gain from fine-tuning. When compared as numbers, the untouched baseline sits slightly above both adapters. However, the adapter comparison this study was built for does not change. Attention-only still sits ahead of all-layer by `0.43` percentage points, which stays below the prewritten `0.01` threshold, so no winner is declared.
+This means the `+6.015` and `+5.560` gains in Table 1 mostly reflect answer formatting, so I do not read them as a gain from fine-tuning. When compared as numbers, the untouched baseline sits slightly above both adapters. That gap might be wider, since the 512-token limit cut off more baseline answers than adapter answers (see [Limitations](#8-limitations)). However, the adapter comparison this study was built for does not change. Attention-only still sits ahead of all-layer by `0.43` percentage points, which stays below the prewritten `0.01` threshold, so no winner is declared.
 
 The regrade script lives at [`scripts/regrade_gsm8k_numeric.py`](https://github.com/sumitdotml/lora-and-friends/blob/main/scripts/regrade_gsm8k_numeric.py), and its output is saved at [`artifacts/audits/gsm8k_numeric_regrade/regrade.json`](https://github.com/sumitdotml/lora-and-friends/blob/main/artifacts/audits/gsm8k_numeric_regrade/regrade.json).
 
@@ -207,7 +210,7 @@ The disagreement view shows that the mean gap did not come from one seed alone. 
 | attention_only |            29.4 |           17,227,430 |                 6,556,081 |             359,127 |        0.9055 |                  13 |
 | all_layer      |            83.5 |           17,227,430 |                 6,556,081 |             356,620 |        0.9009 |                  17 |
 
-_Table 3. Token and adapter-size accounting._
+_Table 3. Token and adapter-size accounting. The `mean_accuracy` column uses the frozen rule (see [Scoring correction](#51-scoring-correction)), and adapter `extraction_failures` are totals across all 3 seeds._
 
 The training-side token counts were identical across conditions because the dataset and schedule were fixed. The `adapter_size_mb` values are retained rounded reporting values. On the HuggingFace model repo main branch, the attention-only `adapter_model.safetensors` files are `30,709,160` bytes each, and the all-layer files are `87,360,552` bytes each.
 
@@ -218,11 +221,12 @@ I had also conducted a throughput probe experiment, which can be further explore
 This is a scoped empirical case study and not a broad LoRA target-module law. Below, as per my understanding of the project, are some of this experiment's limitations:
 
 - GSM8K is a single benchmark. It is useful for grade-school math word problems, but it does not cover all math reasoning behavior.
-- Each LoRA condition has only `N=3` seeds. The observed ranges do not overlap, but that does not support a statistical significance claim here.
+- Each LoRA condition has only `N=3` seeds. The observed ranges do not overlap, but that does not support a statistical significance claim here. Each seed only sets the adapter's starting weights, and all 6 runs saw the same training batches in the same order, so these ranges do not cover variation from data order.
 - The setup uses one base model, one dataset recipe, one rank, one backend training path, and one selected LR per condition. Different ranks, datasets, optimizers, models, or answer-extraction contracts could change the result.
 - Tinker owned some backend LoRA details during training. The local runner controlled rank and layer-family switches, but it did not set `lora_alpha` or `lora_dropout`; those values are visible only in the exported adapter configs.
 - The exported HuggingFace adapter configs use PEFT's saved config format. The public directories are organized by the experimental conditions used in this study, while the exported config files themselves use PEFT's generic `target_modules` representation.
 - The frozen answer normalization does not strip thousands separators, currency signs, or percent signs, so the reported baseline score understates the untouched model (see [Scoring correction](#51-scoring-correction)).
+- The `max_new_tokens=512` limit cut off `38` of the `1,319` baseline answers, against `2` to `8` per adapter run, so the baseline score may understate the untouched model. If every cut-off answer had finished right, the baseline would rise from `0.9196` to `0.9439` when compared as numbers.
 
 ## 9. Reproducibility
 
