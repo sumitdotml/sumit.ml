@@ -106,7 +106,7 @@ For concurrency, my Python script uses `asyncio.Semaphore(4)` ([`scripts/run_mul
 
 As for the runs, I ran 3 repeats each for both Tight and Roomy (`6` fresh server restarts per pool). I did not know about this before, but I realized alternating between Cache ON and Cache OFF is pretty important because it reduces order bias from thermal drift, GPU clock warm-up, or OS page-cache effects. So I alternated Cache ON and Cache OFF (`ON/OFF`, `OFF/ON`, `ON/OFF`), and also added 1 forced-miss run (`tight_r1_forced_miss`) at the very end where I purposely kept prefix caching ON and replaced token `0` with unique IDs (`2000..2143`) on each turn from Turn 2 to Turn 10 for each chat. That meant a total of `13` fresh restarts, `2,080` requests, and `130` total rounds.
 
-I added that 1 forced-miss run (per [docs/protocol.md](https://github.com/sumitdotml/who-ate-my-kv/blob/main/docs/protocol.md)) to prove that turning on the prefix-caching flag alone gives `0` speedup (and near-zero overhead) without real block reuse. Note that changing token `0` does not make vLLM delete or throw away old blocks. Because each block's hash includes its parent block's hash ([`vllm/v1/core/kv_cache_utils.py:703-732`](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/v1/core/kv_cache_utils.py#L703-L732)), a new token `0` changes every downstream hash so nothing matches in lookup, while the old blocks stay sitting in the pool until evicted.
+I added that 1 forced-miss run (per [docs/protocol.md](https://github.com/sumitdotml/who-ate-my-kv/blob/main/docs/protocol.md)) to check that turning on the prefix-caching flag alone gives `0` speedup (and near-zero overhead) in this setup without real block reuse. Note that changing token `0` does not make vLLM delete or throw away old blocks. Because each block's hash includes its parent block's hash ([`vllm/v1/core/kv_cache_utils.py:703-732`](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/v1/core/kv_cache_utils.py#L703-L732)), a new token `0` changes every downstream hash so nothing matches in lookup, while the old blocks stay sitting in the pool until evicted.
 
 All 13 timed runs ran on 1 Modal `NVIDIA A100-SXM4-40GB` container. Here is what I had predicted beforehand versus what actually happened.
 
@@ -199,7 +199,7 @@ The Turn 10 medians across all 3 runs (`48` requests per arm, plus `16` requests
 
 In this table, we can see that the median queue wait for Roomy with Cache ON is pretty negligible (`0.01 ms` median, `0.03 ms` max), whereas wherever nothing is cached (Roomy OFF, Tight ON after collapse, Tight OFF, and Forced miss), the median queue wait sits in the twenties (`22.20` to `23.83 ms`) and the max reaches as high as `179` to `193 ms`.
 
-Queue wait here is not caused by eviction or shared memory (notice Roomy OFF evicts nothing and still has `23.83 ms` median and `179.57 ms` max queue wait at Turn 10). Instead, `vllm serve` in version `0.34.0` defaults to limiting each GPU forward pass at `2,048` tokens on A100 GPUs ([`vllm/engine/arg_utils.py:3034-3040`](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/engine/arg_utils.py#L3034-L3040); this default is in the source rather than printed in the startup log). On Roomy with Cache ON, all 4 chats together only need `1,600` uncached tokens (`4 x 400`), because everything before that is already cached, so all 4 fit in 1 forward pass since `1,600 < 2,048`. Whenever prompts are uncached (Tight ON from Round 6 onward, Tight OFF, or Roomy OFF), the 4 chats exceed `2,048` tokens combined and have to take turns across multiple `2,048`-token forward passes, and as a result the queue wait goes up.
+Queue wait here is not directly caused by eviction or shared memory (notice Roomy OFF evicts nothing and still has `23.83 ms` median and `179.57 ms` max queue wait at Turn 10). Instead, `vllm serve` in version `0.34.0` defaults to limiting each GPU forward pass at `2,048` tokens on A100 GPUs ([`vllm/engine/arg_utils.py:3034-3040`](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/engine/arg_utils.py#L3034-L3040); this default is in the source rather than printed in the startup log). On Roomy with Cache ON, all 4 chats together only need `1,600` uncached tokens (`4 x 400`), because everything before that is already cached, so all 4 fit in 1 forward pass since `1,600 < 2,048`. Whenever prompts are uncached (Tight ON from Round 6 onward, Tight OFF, or Roomy OFF), the 4 chats exceed `2,048` tokens combined and have to take turns across multiple `2,048`-token forward passes, and as a result the queue wait goes up.
 
 And if we look at vLLM's timers, `queue_time_ms` ([`vllm/entrypoints/generate/base/serving.py:73`](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/entrypoints/generate/base/serving.py#L73)) ends up stopping the moment the CPU puts a chat into a forward pass, and this is actually confusing because that is not when the GPU actually starts running it. Based on the `vllm==0.34.0` source ([`vllm/config/vllm.py:1610-1637`](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/config/vllm.py#L1610-L1637), also not printed in the startup log), vLLM schedules 1 forward pass ahead asynchronously by default. So that means Chat 2 that has just been prepared can get something like `queue_time_ms = 0.02 ms` (for example, [L961](https://github.com/sumitdotml/who-ate-my-kv/blob/main/results/multi_chat_a100_40gb_r3/results.jsonl#L961) and [L962](https://github.com/sumitdotml/who-ate-my-kv/blob/main/results/multi_chat_a100_40gb_r3/results.jsonl#L962) on Roomy ON Run 1 Round 1), while it is actually still waiting on the GPU behind the forward pass of Chat 1. In reality it is waiting until Chat 1 is done, but that wait time ends up showing inside `time_to_first_token_ms` instead. For instance, on Turn 6, Chat 4 on Tight with Cache ON computed `3,440` tokens in `87.92 ms`, whereas Chat 1 on Tight with Cache OFF computed `4,608` tokens in `63.01 ms`.
 
@@ -236,7 +236,7 @@ And just like I was fearing, on Chat 2 Turn 1 (`session_02`) in both the Tight a
 
 This test's scope was narrow. It used 1 small model (`Qwen3-0.6B`), 1 GPU (`A100-SXM4-40GB`), default LRU eviction with `vllm==0.34.0` pinned, `max_in_flight=4` (at most 4 chats in flight at a time), and 3 repeats.
 
-Also, an important caveat on the return order was the fact that all 16 chats took their turns in the exact same order (`Chat 1 -> 2 -> ... -> 16 -> 1`). That meant that without fail, the chat that sat idle the longest was always going to be the very next chat to come back. That is the worst possible access pattern for LRU eviction, which is why we could clearly see reuse drop all the way to `0%` instead of keeping a hot subset<Sidenote id="hot-subset">**Hot subset:** a few chats that come back often enough to stay at the recently-used end of the LRU queue, so their blocks survive while slower chats get evicted.</Sidenote> cached.
+Also, an important caveat on the return order was the fact that all 16 chats took their turns in the exact same order (`Chat 1 -> 2 -> ... -> 16 -> 1`). That meant that without fail, the chat that sat idle the longest was always going to be the very next chat to come back. That is the worst possible access pattern for LRU eviction <Cite id="sharma" authors="Sharma" year={2026} />, which is why we could clearly see reuse drop all the way to `0%` instead of keeping a hot subset<Sidenote id="hot-subset">**Hot subset:** a few chats that come back often enough to stay at the recently-used end of the LRU queue, so their blocks survive while slower chats get evicted.</Sidenote> cached.
 
 From here onward, what I would like to test next:
 
@@ -251,6 +251,17 @@ Earlier test runs and chronological lab notes live in [LOG.md](https://github.co
 ## Acknowledgments
 
 I had originally planned to use a Colab A100 because I got the Gemini subscription that gave me 200 compute units per month I think, but I could never really get any GPUs allocated for me from the Colab CLI, so it was too unreliable for me to even bother with it for anything serious. Fortunately, [Modal](https://modal.com/) came along with their Modal Builders grant that I could apply for, and they actually awarded me enough Modal credits to cover this whole project. I could not have done all of this as efficiently without them giving me the credits, so I'm very grateful for their help in this cause.
+
+---
+
+## Related work
+
+Here is some related work I found while doing further reading after the project.
+
+- "The Agent Memory Wall: Measuring and Managing the GPU Energy of KV Caches for AI Agents" <Cite id="sharma" authors="Sharma" year={2026} />
+- "Serving Agentic Robot Fleets: Workload Characterization, KV-Cache Thrashing, and Admission Control" <Cite id="he" authors="He" year={2026} />
+- "PrefixBench-H100: Characterizing Prefix Reuse and Time-to-First-Token in H100 LLM Serving" <Cite id="prefixbench" authors="Shewale et al." year={2026} />
+- "Welcome, Heterogeneous Intelligence" <Cite id="callosum" authors="Callosum" year={2026} />
 
 ---
 
@@ -277,6 +288,34 @@ I had originally planned to use a Colab A100 because I got the Gemini subscripti
   url="https://arxiv.org/abs/2505.09388"
   arxiv="2505.09388" />
 
+<Ref id="sharma"
+  authors="Sharma, B. B."
+  year={2026}
+  title="The Agent Memory Wall: Measuring and Managing the GPU Energy of KV Caches for AI Agents"
+  url="https://doi.org/10.5281/zenodo.24146466"
+  venue="Zenodo preprint" />
+
+<Ref id="he"
+  authors="He, S."
+  year={2026}
+  title="Serving Agentic Robot Fleets: Workload Characterization, KV-Cache Thrashing, and Admission Control"
+  url="https://arxiv.org/abs/2611.01404"
+  arxiv="2611.01404" />
+
+<Ref id="prefixbench"
+  authors="Shewale, O., Kumar, D., and Yadav, D. K."
+  year={2026}
+  title="PrefixBench-H100: Characterizing Prefix Reuse and Time-to-First-Token in H100 LLM Serving"
+  url="https://arxiv.org/abs/2609.19657"
+  arxiv="2609.19657" />
+
+<Ref id="callosum"
+  authors="Callosum"
+  year={2026}
+  title="Welcome, Heterogeneous Intelligence"
+  url="https://www.callosum.com/blog/welcome-heterogeneous-intelligence"
+  venue="Callosum blog" />
+
 ---
 
 ## Appendix
@@ -291,4 +330,4 @@ I had originally planned to use a Colab A100 because I got the Gemini subscripti
 
 - `session_02` Turn 1 output hash `39d0997af5f1` whenever it ran solo (`26` to `28 ms` server TTFT) vs `1a26d3148c1e` whenever it ran inside a batch (`53` to `63 ms` server TTFT)
 - Logged in [summary.json](https://github.com/sumitdotml/who-ate-my-kv/blob/main/results/multi_chat_a100_40gb_r3/summary.json) as `1` output mismatch and `9` downstream prompt mismatches in both Tight and Roomy groups (`0` in forced-miss, which only ran once)
-- Shows why live reply chaining is necessary for multi-turn prefix-caching benchmarks even at `temperature=0.0`
+- Shows why live reply chaining was necessary for this benchmark even at `temperature=0.0`
