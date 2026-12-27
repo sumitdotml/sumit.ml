@@ -40,9 +40,9 @@ This experiment fine-tuned `Qwen3-8B` <Cite id="qwen3" authors="Yang et al." yea
 
 ## 1. Motivation
 
-LoRA adapts a frozen model by training low-rank updates rather than updating the full parameter set.<Sidenote id="lora-rank">**Low-rank update:** instead of learning a full change to a `d × k` weight matrix, LoRA learns two thin matrices, `B` (`d × r`) and `A` (`r × k`), and adds their product `BA` to the frozen weight. The rank `r` caps how many independent directions the change can use, so `r = 8` trains far fewer numbers than the full matrix holds.</Sidenote> The method is often treated as a single straightforward switch: you choose a rank, then a learning rate, and then decide which modules receive adapters. I did this study to isolate the last choice under one narrow setup.
+LoRA adapts a frozen model by training low-rank updates rather than updating the full parameter set.<Sidenote id="lora-rank">**Low-rank update:** instead of learning a full change to a `d × k` weight matrix, LoRA learns two thin matrices, `B` (`d × r`) and `A` (`r × k`), and adds their product `BA` to the frozen weight. The rank `r` caps how many independent directions the change can use, so `r = 8` trains far fewer numbers than the full matrix holds.</Sidenote> The method is often treated as a single straightforward switch: you choose a rank, then a learning rate, and then decide which modules receive adapters. I ran this experiment to isolate the last choice under one narrow setup.
 
-This study was also motivated by Thinking Machines Lab's _LoRA Without Regret_ <Cite id="lora-without-regret" authors="Schulman and Thinking Machines Lab" year={2025} />, especially its discussion of where LoRA is applied and when broader adaptation may be worth the extra capacity.
+This experiment was also motivated by Thinking Machines Lab's _LoRA Without Regret_ <Cite id="lora-without-regret" authors="Schulman and Thinking Machines Lab" year={2025} />, especially its discussion of where LoRA is applied and when broader adaptation may be worth the extra capacity.
 
 The practical question was whether adding MLP adapters helps a small math SFT run on `Qwen3-8B`, or whether attention-only adapters are enough. I intentionally kept the scope small: one base model, one dataset recipe, one benchmark, rank `8`, and three seeds per LoRA condition.
 
@@ -109,7 +109,7 @@ The training-side render came from `AutoTokenizer.apply_chat_template(..., enabl
 
 ### 4.2 Adapter and optimizer defaults
 
-Both LoRA conditions used Tinker with rank `r=8`, `train_unembed=false`, and peak learning rate `3e-4`. Tinker `0.18.2` did not expose local `lora_alpha` or `lora_dropout` fields through this training path. The PEFT adapter configs now published on HuggingFace record the exported adapter values as `lora_alpha=32` and `lora_dropout=0`, so I will assume that those were being applied through the Tinker API's backend. Additionally, the Adam internals (`beta1=0.9`, `beta2=0.95`, `eps=1e-12`, `weight_decay=0`, `grad_clip_norm=0`) are inherited from the Tinker `0.18.2` `AdamParams` defaults and are not tuned in this study.
+Both LoRA conditions used Tinker with rank `r=8`, `train_unembed=false`, and peak learning rate `3e-4`. Tinker `0.18.2` did not expose local `lora_alpha` or `lora_dropout` fields through this training path. The PEFT adapter configs now published on HuggingFace record the exported adapter values as `lora_alpha=32` and `lora_dropout=0`, so I will assume that those were being applied through the Tinker API's backend. Additionally, the Adam internals (`beta1=0.9`, `beta2=0.95`, `eps=1e-12`, `weight_decay=0`, `grad_clip_norm=0`) are inherited from the Tinker `0.18.2` `AdamParams` defaults and are not tuned in this experiment.
 
 ### 4.3 LR selection
 
@@ -174,7 +174,7 @@ I regraded the same retained predictions by numeric value and did not rerun any 
 
 _Table 2. The same retained predictions under the frozen rule and compared as numbers._
 
-This means the `+6.015` and `+5.560` gains in Table 1 mostly reflect answer formatting, so I do not read them as a gain from fine-tuning. When compared as numbers, the untouched baseline sits slightly above both adapters. That gap might be wider, since the 512-token limit cut off more baseline answers than adapter answers (see [Limitations](#8-limitations)). However, the adapter comparison this study was built for does not change. Attention-only still sits ahead of all-layer by `0.43` percentage points, which stays below the prewritten `0.01` threshold, so no winner is declared.
+This means the `+6.015` and `+5.560` gains in Table 1 mostly reflect answer formatting, so I do not read them as a gain from fine-tuning. When compared as numbers, the untouched baseline sits slightly above both adapters. That gap might be wider, since the 512-token limit cut off more baseline answers than adapter answers (see [Limitations](#8-limitations)). However, the adapter comparison this experiment was built for does not change. Attention-only still sits ahead of all-layer by `0.43` percentage points, which stays below the prewritten `0.01` threshold, so no winner is declared.
 
 The regrade script lives at [`scripts/regrade_gsm8k_numeric.py`](https://github.com/sumitdotml/lora-and-friends/blob/main/scripts/regrade_gsm8k_numeric.py), and its output is saved at [`artifacts/audits/gsm8k_numeric_regrade/regrade.json`](https://github.com/sumitdotml/lora-and-friends/blob/main/artifacts/audits/gsm8k_numeric_regrade/regrade.json).
 
@@ -224,7 +224,7 @@ This is a scoped empirical case study and not a broad LoRA target-module law. Be
 - Each LoRA condition has only `N=3` seeds. The observed ranges do not overlap, but that does not support a statistical significance claim here. Each seed only sets the adapter's starting weights, and all 6 runs saw the same training batches in the same order, so these ranges do not cover variation from data order.
 - The setup uses one base model, one dataset recipe, one rank, one backend training path, and one selected LR per condition. Different ranks, datasets, optimizers, models, or answer-extraction contracts could change the result.
 - Tinker owned some backend LoRA details during training. The local runner controlled rank and layer-family switches, but it did not set `lora_alpha` or `lora_dropout`; those values are visible only in the exported adapter configs.
-- The exported HuggingFace adapter configs use PEFT's saved config format. The public directories are organized by the experimental conditions used in this study, while the exported config files themselves use PEFT's generic `target_modules` representation.
+- The exported HuggingFace adapter configs use PEFT's saved config format. The public directories are organized by the experimental conditions used in this report, while the exported config files themselves use PEFT's generic `target_modules` representation.
 - The frozen answer normalization does not strip thousands separators, currency signs, or percent signs, so the reported baseline score understates the untouched model (see [Scoring correction](#51-scoring-correction)).
 - The `max_new_tokens=512` limit cut off `38` of the `1,319` baseline answers, against `2` to `8` per adapter run, so the baseline score may understate the untouched model. If every cut-off answer had finished right, the baseline would rise from `0.9196` to `0.9439` when compared as numbers.
 
