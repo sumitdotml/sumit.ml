@@ -218,7 +218,7 @@ I had also conducted a throughput probe experiment, which can be further explore
 
 ## 8. Limitations
 
-This is a scoped empirical case study and not a broad LoRA target-module law. Below, as per my understanding of the project, are some of this experiment's limitations:
+This is one scoped experiment and not a broad LoRA target-module law. Below, as per my understanding of the project, are some of this experiment's limitations:
 
 - GSM8K is a single benchmark. It is useful for grade-school math word problems, but it does not cover all math reasoning behavior.
 - Each LoRA condition has only `N=3` seeds. The observed ranges do not overlap, but that does not support a statistical significance claim here. Each seed only sets the adapter's starting weights, and all 6 runs saw the same training batches in the same order, so these ranges do not cover variation from data order.
